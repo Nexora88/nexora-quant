@@ -511,7 +511,26 @@ async def handle_tick(
         ).notional_usdt
         compound = float(getattr(learner, "compound_fraction", None) or settings.compound_fraction)
         desired = min(max(base_n, 0.0), max(vol_notional, 0.0)) if base_n > 0 else max(vol_notional, 0.0)
-        desired = desired * max(0.35, min(1.0, compound))
+        if mode == "paper":
+            # Half-Kelly already sizes against current free equity. Applying the
+            # compounding fraction a second time made small Paper accounts fall
+            # below MIN_ORDER_USDT forever. Bootstrap only the first 8 outcomes;
+            # cash, stop-risk, book-impact and daily-risk caps remain active.
+            from app.dynamic_gate import paper_bootstrap_notional
+            desired = paper_bootstrap_notional(
+                desired,
+                sample_count=int(getattr(kelly, "sample_count", 0)),
+                free_usdt=free_cash,
+                min_order_usdt=float(getattr(settings, "min_order_usdt", 5) or 5),
+                max_order_usdt=float(settings.max_order_size_usdt),
+                fee_rate=float(settings.effective_fee_rate()),
+            )
+            min_n = float(getattr(settings, "min_order_usdt", 5) or 5)
+            if int(getattr(kelly, "sample_count", 0)) < 8 and size_scale > 0:
+                desired = min(max(desired, min_n / size_scale), max(vol_notional, 0.0))
+        else:
+            # Preserve the existing LIVE sizing policy; this is Paper-only.
+            desired = desired * max(0.35, min(1.0, compound))
         desired = vol_adjusted_notional(
             base_notional=desired, size_scale=size_scale,
             min_order_usdt=float(getattr(settings, "min_order_usdt", 5) or 5),
