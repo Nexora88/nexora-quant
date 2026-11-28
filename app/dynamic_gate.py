@@ -41,6 +41,11 @@ class DynamicKellyGate:
     def record_pnl(self, pnl_usdt: float) -> None:
         self._pnls.append(float(pnl_usdt))
 
+    @property
+    def sample_count(self) -> int:
+        """Number of fee-complete outcomes currently used by the Kelly estimate."""
+        return len(self._pnls)
+
     def _stats(self) -> tuple[float, float]:
         if len(self._pnls) < 8:
             return self.default_win_rate, self.default_payoff
@@ -77,3 +82,30 @@ class DynamicKellyGate:
             b,
             f"half_kelly p={p:.2f} b={b:.2f} f*={f_star:.3f} scale={size_scale:.2f}",
         )
+
+
+def paper_bootstrap_notional(
+    candidate_notional: float,
+    *,
+    sample_count: int,
+    free_usdt: float,
+    min_order_usdt: float,
+    max_order_usdt: float,
+    fee_rate: float,
+    bootstrap_trades: int = 8,
+) -> float:
+    """Give PAPER a bounded minimum-size sample until Kelly has enough outcomes.
+
+    This is only a research bootstrap: cash, fee affordability and configured
+    order caps still apply. After the initial sample, the measured Kelly size is
+    used unchanged; callers must retain portfolio and execution-risk gates.
+    """
+    candidate = max(0.0, float(candidate_notional))
+    minimum = max(0.0, float(min_order_usdt))
+    maximum = max(0.0, float(max_order_usdt))
+    affordable = max(0.0, float(free_usdt)) / (1.0 + max(0.0, float(fee_rate)))
+    if candidate >= minimum or sample_count >= bootstrap_trades:
+        return min(candidate, maximum)
+    if minimum <= 0 or maximum < minimum or affordable < minimum:
+        return min(candidate, maximum)
+    return min(minimum, maximum, affordable)

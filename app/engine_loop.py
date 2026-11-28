@@ -465,7 +465,11 @@ async def _run(store: PaperStore) -> None:
         )
 
     async def _trade_pump(symbol: str) -> None:
-        tracker = TradeFlowTracker(window_seconds=10.0, min_trades=20, max_age_seconds=2.5)
+        tracker = TradeFlowTracker(
+            window_seconds=10.0,
+            min_trades=12 if settings.trading_mode == "paper" else 20,
+            max_age_seconds=2.5,
+        )
         indicators = MarketIndicatorTracker()
         trackers = getattr(state, "trade_flow_trackers", None)
         if trackers is None:

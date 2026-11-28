@@ -313,15 +313,26 @@ def _activate_symbol_context(symbol: str) -> None:
             "wall_tracker": WallTracker(levels=15, multiple=3.0),
             "atr_tracker": AtrTracker(period=28),
             "sustained": SustainedSignalGate(
-                min_confirmations=max(1, int(settings.signal_confirmations)),
-                min_hold_seconds=1.5,
+                # Paper may learn from more valid opportunities, but still needs
+                # multiple ticks and a real hold window. Live keeps the stricter
+                # confirmation policy unchanged.
+                min_confirmations=(
+                    max(2, int(settings.signal_confirmations))
+                    if settings.trading_mode == "paper"
+                    else max(4, int(settings.signal_confirmations))
+                ),
+                min_hold_seconds=(
+                    1.0 if settings.trading_mode == "paper" else 1.5
+                ),
                 min_score=float(settings.entry_min_score),
             ),
             "adverse_filter": AdverseSelectionFilter(),
             "whale_tracker": WhaleTracker(multiple=4.0, persist_ticks=5),
             "spoof_filter": OrderPersistenceFilter(min_persist_ms=1500.0),
             "order_flow": OrderFlowAccumulator(
-                hold_seconds=1.8, min_samples=7, min_abs_pressure=0.14
+                hold_seconds=1.0 if settings.trading_mode == "paper" else 1.8,
+                min_samples=5 if settings.trading_mode == "paper" else 7,
+                min_abs_pressure=0.10 if settings.trading_mode == "paper" else 0.14,
             ),
         }
         _symbol_contexts[key] = ctx
