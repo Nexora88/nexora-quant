@@ -330,7 +330,9 @@ def _activate_symbol_context(symbol: str) -> None:
             "whale_tracker": WhaleTracker(multiple=4.0, persist_ticks=5),
             "spoof_filter": OrderPersistenceFilter(min_persist_ms=1500.0),
             "order_flow": OrderFlowAccumulator(
-                hold_seconds=1.8, min_samples=7, min_abs_pressure=0.14
+                hold_seconds=1.0 if settings.trading_mode == "paper" else 1.8,
+                min_samples=5 if settings.trading_mode == "paper" else 7,
+                min_abs_pressure=0.10 if settings.trading_mode == "paper" else 0.14,
             ),
         }
         _symbol_contexts[key] = ctx
