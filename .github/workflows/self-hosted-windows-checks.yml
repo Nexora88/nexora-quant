@@ -13,38 +13,73 @@ concurrency:
 jobs:
   quality:
     name: Compile, Ruff, and Pytest on the owner's Windows PC
-    # Manual dispatch from main only. Never run untrusted pull-request code on this machine.
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout trusted main branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
+      - name: Locate an installed Python 3.11+
+        shell: pwsh
+        run: |
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            foreach ($version in @("3.12", "3.11")) {
+              & $py.Source "-$version" --version 2>$null
+              if ($LASTEXITCODE -eq 0) {
+                "NEXORA_PYTHON=$($py.Source) -$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                exit 0
+              }
+            }
+          }
+          $python = Get-Command python -ErrorAction SilentlyContinue
+          if ($python) {
+            $versionText = & $python.Source --version 2>&1
+            if ($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3\.(11|12|13|14)') {
+              "NEXORA_PYTHON=$($python.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              exit 0
+            }
+          }
+          Write-Error "Python 3.11+ is not installed for the runner account. Install Python 3.12 for the current Windows user, enable the Python launcher, then rerun."
+          if ($py) { & $py.Source -0p }
+          exit 1
 
       - name: Install project and test dependencies
         shell: pwsh
         run: |
-          python -m pip install --upgrade pip setuptools wheel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -e ".[dev]"
+          $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
+          if ($parts.Length -gt 1) {
+            & $parts[0] $parts[1] -m pip install --upgrade pip setuptools wheel
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $parts[0] $parts[1] -m pip install -e ".[dev]"
+          } else {
+            & $env:NEXORA_PYTHON -m pip install --upgrade pip setuptools wheel
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $env:NEXORA_PYTHON -m pip install -e ".[dev]"
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile
         shell: pwsh
         run: |
-          python -m compileall -q app tests scripts
+          if ($env:NEXORA_PYTHON -match ' -3\.') {
+            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
+            & $parts[0] $parts[1] -m compileall -q app tests scripts
+          } else {
+            & $env:NEXORA_PYTHON -m compileall -q app tests scripts
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Ruff
         shell: pwsh
         run: |
-          python -m ruff check app tests scripts
+          if ($env:NEXORA_PYTHON -match ' -3\.') {
+            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
+            & $parts[0] $parts[1] -m ruff check app tests scripts
+          } else {
+            & $env:NEXORA_PYTHON -m ruff check app tests scripts
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pytest
@@ -55,5 +90,10 @@ jobs:
           NEXORA_SKIP_ENGINE: "1"
           STARTING_CASH_USDT: "100"
         run: |
-          python -m pytest tests/ -q --tb=short -ra
+          if ($env:NEXORA_PYTHON -match ' -3\.') {
+            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
+            & $parts[0] $parts[1] -m pytest tests/ -q --tb=short -ra
+          } else {
+            & $env:NEXORA_PYTHON -m pytest tests/ -q --tb=short -ra
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
