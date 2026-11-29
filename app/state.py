@@ -24,6 +24,7 @@ class RuntimeState:
         self.live_entry_cost_calibrated = False
         self.live_cost_model = None
         self.live_execution_cost: dict[str, Any] = {}
+        self.live_capital_plan: dict[str, Any] = {}
         self.reconnect_count = 0
         self.events_seen = 0
         self.last_error = None
