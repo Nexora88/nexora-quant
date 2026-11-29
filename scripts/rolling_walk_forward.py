@@ -55,7 +55,7 @@ def rolling_bounds(event_count: int, windows: int) -> list[tuple[int, int, int]]
 def run_rolling_walk_forward(
     histories: dict[str, Path],
     *,
-    windows: int = 2,
+    windows: int = 4,
     cash: float = 100.0,
     order_size: float = 12.0,
     fee_rate: float = 0.001,
@@ -169,7 +169,7 @@ def run_rolling_walk_forward(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("histories", nargs="+", type=Path, help="market-history*.jsonl[.gz] files")
-    parser.add_argument("--windows", type=int, default=2)
+    parser.add_argument("--windows", type=int, default=4)
     parser.add_argument("--cash", type=float, default=100.0)
     parser.add_argument("--order-size", type=float, default=12.0)
     parser.add_argument("--fee", type=float, default=0.001)
