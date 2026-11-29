@@ -12,7 +12,7 @@ FILTERS = {
 
 def test_live_spot_size_is_capped_by_fresh_free_quote_balance_and_fee():
     result = size_live_spot_entry(
-        desired_notional_usdt=10, free_quote_usdt=5.5, max_order_usdt=10,
+        desired_notional_usdt=10, free_quote_usdt=5.5, max_order_usdt=5,
         min_order_usdt=5, fee_rate=0.001, bid=100, ask=100.1,
         stop_loss_pct=0.5, filters=FILTERS,
     )
