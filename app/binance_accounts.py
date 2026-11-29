@@ -83,9 +83,22 @@ def margin_account_snapshot(client: BinanceRestClient) -> dict[str, Any]:
 
 
 def account_snapshot(client: BinanceRestClient) -> dict[str, Any]:
+    spot = spot_account_snapshot(client)
+    try:
+        margin = margin_account_snapshot(client)
+    except Exception as exc:
+        # Keep independently verified Spot data available if Margin SAPI is
+        # disabled for this account or temporarily unavailable.
+        margin = {
+            "account_type": "cross_margin",
+            "available": False,
+            "reason": "Margin account data could not be verified.",
+            "error_type": type(exc).__name__,
+            "balances": [],
+        }
     return {
         "environment": "spot_testnet" if client.testnet else "mainnet",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "spot": spot_account_snapshot(client),
-        "cross_margin": margin_account_snapshot(client),
+        "spot": spot,
+        "cross_margin": margin,
     }
