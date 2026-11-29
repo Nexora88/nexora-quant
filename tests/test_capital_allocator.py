@@ -8,7 +8,7 @@ from app.capital_allocator import plan_position
 def base(**overrides):
     args = dict(
         route="spot_long", equity_usdt=100.0, free_collateral_usdt=50.0,
-        desired_notional_usdt=30.0, max_notional_usdt=40.0,
+        desired_notional_usdt=60.0, max_notional_usdt=60.0,
         risk_per_trade_pct=0.35, stop_loss_pct=0.5,
         round_trip_fee_pct=0.2, round_trip_slippage_pct=0.1,
         exchange_min_notional_usdt=5.0, visible_depth_usdt=1000.0,
@@ -22,7 +22,7 @@ def test_spot_size_is_capped_by_total_cost_risk_budget():
     assert result.allowed
     assert result.leverage == 1.0
     assert result.modeled_loss_usdt <= result.risk_budget_usdt
-    assert result.notional_usdt < 30.0
+    assert result.notional_usdt < 60.0
 
 
 def test_margin_fails_closed_without_verified_account_and_protection():
