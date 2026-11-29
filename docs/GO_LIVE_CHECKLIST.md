@@ -80,7 +80,7 @@ The execution cost gate also requires 30 fee-complete, directly measured market 
 
 - Keep one symbol and one open position only.
 - Use exchange-reported free balance and symbol filters; never force a trade to satisfy minimum notional.
-- A 5 USDT order can meet the buy minimum but still fail the protective-exit preflight after fees, size rounding and a lower stop price. Treat that as an untradeable configuration rather than increasing a risk cap to force entry.
+- The configurable software minimum defaults to 5 USDT, so a 5 USDT *order size* is accepted by configuration. This does not mean a 5 USDT *total account balance* can trade: quote fees, the exchange minimum-notional filter, rounded base quantity and the lower-priced protective stop must all fit. A 5 USDT balance is therefore expected to fail closed on common 5 USDT-minimum symbols. Never bypass the protective-exit check or consume the fee reserve to force entry.
 - Keep API withdrawals disabled and restrict keys by IP.
 - Use a conservative order cap, daily loss cap and fee cap appropriate to 20 USDT. The existing 20 USDT candidate profile is not a claim that all symbols can trade at its minimum notional.
 - Startup exchange reconciliation and OCO protection must fail closed. Any balance, fill, commission, open-order or local-ledger mismatch blocks new entries.

@@ -130,7 +130,7 @@ class Settings:
     risk_per_trade_pct: float = _float("RISK_PER_TRADE_PCT", 0.35)
     max_concurrent_positions: int = int(os.getenv("MAX_CONCURRENT_POSITIONS", "1"))
     vol_target_enabled: bool = _bool("VOL_TARGET_ENABLED", True)
-    min_order_usdt: float = _float("MIN_ORDER_USDT", 6.0)
+    min_order_usdt: float = _float("MIN_ORDER_USDT", 5.0)
     paper_soft_gates: bool = _bool("PAPER_SOFT_GATES", False)
     prefer_maker: bool = _bool("PREFER_MAKER", False)
     maker_wait_seconds: float = float(os.getenv("MAKER_WAIT_SECONDS", "8") or 8)

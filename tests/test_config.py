@@ -125,7 +125,18 @@ def test_minimum_order_must_fit_order_cap():
         ).validate()
 
 
-def test_minimum_order_and_fee_must_fit_starting_cash():
+def test_five_usdt_minimum_order_is_a_valid_configured_floor():
+    settings = Settings(
+        starting_cash_usdt=20,
+        order_size_usdt=5,
+        max_order_size_usdt=5,
+        min_order_usdt=5,
+    ).validate()
+    assert settings.min_order_usdt == 5
+    assert settings.order_size_usdt == 5
+
+
+def test_five_usdt_total_balance_still_cannot_cover_order_and_fee():
     with pytest.raises(ValueError, match="Minimum order plus quote fee"):
         Settings(starting_cash_usdt=5, min_order_usdt=5, fee_rate=0.001).validate()
 
