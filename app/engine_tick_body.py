@@ -41,6 +41,7 @@ from app.expectancy import expectancy_probe_policy
 from app.live_reconciliation import live_trade_event_key
 from app.live_execution_evidence import live_audit_blockers
 from app.spot_sizing import size_live_spot_entry, verified_free_quote_balance
+from app.capital_allocator import plan_position
 
 
 async def handle_tick(
@@ -578,6 +579,33 @@ async def handle_tick(
         )
         if sizing_n > 0:
             if mode == "live":
+                capital_plan = plan_position(
+                    route="spot_long",
+                    equity_usdt=float(free_cash),
+                    free_collateral_usdt=float(free_cash),
+                    desired_notional_usdt=float(sizing_n),
+                    max_notional_usdt=float(settings.max_order_size_usdt),
+                    risk_per_trade_pct=float(settings.risk_per_trade_pct),
+                    stop_loss_pct=float(active_sl),
+                    round_trip_fee_pct=2.0 * float(settings.effective_fee_rate()) * 100.0,
+                    round_trip_slippage_pct=max(0.0, float(observed_shortfall_bps or 0.0)) / 100.0,
+                    exchange_min_notional_usdt=float(settings.min_order_usdt),
+                    visible_depth_usdt=float(depth_vis),
+                )
+                if not capital_plan.allowed:
+                    state.blockers_live = [capital_plan.reason] + state.blockers_live[:11]
+                    persist()
+                    return confirmations, ticks
+                sizing_n = capital_plan.notional_usdt
+                state.live_capital_plan = {
+                    "route": capital_plan.route,
+                    "notional_usdt": capital_plan.notional_usdt,
+                    "leverage": capital_plan.leverage,
+                    "risk_budget_usdt": capital_plan.risk_budget_usdt,
+                    "modeled_loss_usdt": capital_plan.modeled_loss_usdt,
+                    "total_cost_pct": capital_plan.total_cost_pct,
+                    "reason": capital_plan.reason,
+                }
                 sizing = size_live_spot_entry(
                     desired_notional_usdt=sizing_n,
                     free_quote_usdt=float(free_cash),
