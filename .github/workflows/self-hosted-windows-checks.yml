@@ -20,76 +20,70 @@ jobs:
       - name: Checkout trusted main branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Locate an installed Python 3.11+
+      # Do not use the runner's Python launcher or the stale setup-python toolcache.
+      # Install a clean, isolated per-job interpreter without changing PATH or machine-wide settings.
+      - name: Install isolated Python runtime
         shell: powershell
         run: |
-          $py = Get-Command py -ErrorAction SilentlyContinue
-          if ($py) {
-            foreach ($version in @("3.12", "3.11")) {
-              & $py.Source "-$version" --version 2>$null
-              if ($LASTEXITCODE -eq 0) {
-                "NEXORA_PYTHON=$($py.Source) -$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-                exit 0
-              }
-            }
-          }
-          $python = Get-Command python -ErrorAction SilentlyContinue
-          if ($python) {
-            $versionText = & $python.Source --version 2>&1
-            if ($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3\.(11|12|13|14)') {
-              "NEXORA_PYTHON=$($python.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-              exit 0
-            }
-          }
-          Write-Error "Python 3.11+ is not installed for the runner account. Install Python 3.12 for the current Windows user, enable the Python launcher, then rerun."
-          if ($py) { & $py.Source -0p }
-          exit 1
+          $ErrorActionPreference = "Stop"
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
 
-      - name: Bootstrap pip and install project dependencies
+          $version = "3.12.10"
+          $installDir = Join-Path $env:RUNNER_TEMP "nexora-python-$version"
+          $installer = Join-Path $env:RUNNER_TEMP "python-$version-amd64.exe"
+          $uri = "https://www.python.org/ftp/python/$version/python-$version-amd64.exe"
+
+          if (Test-Path $installDir) {
+            Remove-Item $installDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+          Invoke-WebRequest -Uri $uri -OutFile $installer -UseBasicParsing
+
+          $arguments = @(
+            "/quiet",
+            "InstallAllUsers=0",
+            "TargetDir=$installDir",
+            "Include_pip=1",
+            "Include_launcher=0",
+            "Include_test=0",
+            "PrependPath=0",
+            "Shortcuts=0"
+          )
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Official Python installer failed with exit code $($process.ExitCode)."
+          }
+
+          $pythonExe = Join-Path $installDir "python.exe"
+          if (-not (Test-Path $pythonExe)) {
+            throw "Isolated Python executable was not created at $pythonExe."
+          }
+          & $pythonExe -c "import sys, pip; print(sys.version); print('pip', pip.__version__)"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Fresh Python runtime failed its import/pip validation."
+          }
+          "NEXORA_PYTHON=$pythonExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install project dependencies
         shell: powershell
         run: |
-          $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
-          if ($parts.Length -gt 1) {
-            $pythonExe = $parts[0]
-            $pythonArgs = @($parts[1])
-          } else {
-            $pythonExe = $env:NEXORA_PYTHON
-            $pythonArgs = @()
-          }
-          & $pythonExe @pythonArgs -c "import pip" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "pip is missing; bootstrapping it with Python ensurepip."
-            & $pythonExe @pythonArgs -m ensurepip --upgrade
-            if ($LASTEXITCODE -ne 0) {
-              Write-Error "Python ensurepip failed. The selected Python installation is incomplete."
-              exit $LASTEXITCODE
-            }
-          }
-          & $pythonExe @pythonArgs -m pip install --upgrade pip setuptools wheel
+          $ErrorActionPreference = "Stop"
+          & $env:NEXORA_PYTHON -m pip install --disable-pip-version-check --upgrade pip setuptools wheel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $pythonExe @pythonArgs -m pip install -e ".[dev]"
+          & $env:NEXORA_PYTHON -m pip install --disable-pip-version-check -e ".[dev]"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile
         shell: powershell
         run: |
-          if ($env:NEXORA_PYTHON -match ' -3\.') {
-            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
-            & $parts[0] $parts[1] -m compileall -q app tests scripts
-          } else {
-            & $env:NEXORA_PYTHON -m compileall -q app tests scripts
-          }
+          & $env:NEXORA_PYTHON -m compileall -q app tests scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Ruff
         shell: powershell
         run: |
-          if ($env:NEXORA_PYTHON -match ' -3\.') {
-            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
-            & $parts[0] $parts[1] -m ruff check app tests scripts
-          } else {
-            & $env:NEXORA_PYTHON -m ruff check app tests scripts
-          }
+          & $env:NEXORA_PYTHON -m ruff check app tests scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pytest
@@ -100,10 +94,5 @@ jobs:
           NEXORA_SKIP_ENGINE: "1"
           STARTING_CASH_USDT: "100"
         run: |
-          if ($env:NEXORA_PYTHON -match ' -3\.') {
-            $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
-            & $parts[0] $parts[1] -m pytest tests/ -q --tb=short -ra
-          } else {
-            & $env:NEXORA_PYTHON -m pytest tests/ -q --tb=short -ra
-          }
+          & $env:NEXORA_PYTHON -m pytest tests/ -q --tb=short -ra
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
