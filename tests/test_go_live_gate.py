@@ -29,9 +29,13 @@ def run_gate(
     testnet_path = tmp_path / "signed-testnet.xml"
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(exist_ok=True)
-    fake_gh = fake_bin / "gh"
-    fake_gh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_gh.chmod(0o755)
+    if os.name == "nt":
+        fake_gh = fake_bin / "gh.cmd"
+        fake_gh.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="utf-8")
+    else:
+        fake_gh = fake_bin / "gh"
+        fake_gh.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        fake_gh.chmod(0o755)
     capture_path = tmp_path / "btcusdt.jsonl"
     manifest_path = tmp_path / "manifest.json"
     capture_path.write_text("{}\\n", encoding="utf-8")
@@ -42,7 +46,9 @@ def run_gate(
         "captures": [{"file": capture_path.name, "coverage_ok": True,
                       "symbol": "BTCUSDT", "sha256": capture_digest}],
     }), encoding="utf-8")
-    if "OVERNIGHT_CHECK_PASS" in log_text and "checked_at" not in log_text:
+    if "OVERNIGHT_CHECK_PASS" in log_text and not (
+        "INFO session=" in log_text and "INFO closed_trades=" in log_text and "INFO checked_at=" in log_text
+    ):
         log_text = (
             "INFO session=mock duration=168.10h ticks=2000 reconnects=0 stale=0.0m\n"
             "INFO closed_trades=50 fee_net_total=0.500000 fee_net_expectancy=0.010000 USDT/trade\n"
