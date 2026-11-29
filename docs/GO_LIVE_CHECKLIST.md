@@ -95,6 +95,22 @@ The execution cost gate also requires 30 fee-complete, directly measured market 
 - The live executor performs startup and periodic REST reconciliation. This is not a private order stream, and it does not make external account activity atomic with an order submission. Use a dedicated account and do not trade in it from another process.
 - The 20 USDT live account has not been proven profitable or safe merely by configuration. Testnet and real account reconciliation remain mandatory.
 
+## 5A. Margin LONG/SHORT lifecycle status
+
+The opt-in `app.margin_lifecycle.MarginLifecycleCoordinator` provides a durable
+opening sequence for both directions: explicit borrow, `NO_SIDE_EFFECT` market
+entry, then exchange-hosted OCO. It checks Binance's reported margin level,
+borrow/trade flags and max-borrowable amount, and checkpoints each confirmed
+stage to the synchronous live journal. An uncertain API result permanently
+blocks new Margin exposure until exchange reconciliation is completed.
+
+**This is not authorization to trade Margin.** The coordinator is not wired to
+the strategy engine. Margin close/repay settlement, fee and interest accounting,
+exchange order/trade history reconciliation, OCO child recovery, liquidation
+monitoring, and restart recovery are not complete. Spot Testnet cannot validate
+Margin SAPI. Keep Margin disabled until those capabilities have dedicated
+tests and an operator-approved Mainnet validation plan. Keep withdrawals off.
+
 ## 6. Data retention
 
 Keep the paper SQLite database, market-history captures, overnight reports, OOS reports, Testnet artifacts and operator scorecard together. Snapshot before host migration. Never copy paper account rows into a live ledger.
