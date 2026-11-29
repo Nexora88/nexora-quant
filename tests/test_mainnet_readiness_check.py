@@ -33,7 +33,7 @@ class FakeClient:
             "baseAsset": "BTC", "quoteAsset": "USDT",
             "filters": [{"filterType": "NOTIONAL", "minNotional": "5"}],
         }
-    def open_orders(self, symbol): return self.orders
+    def open_orders(self, symbol=None): return self.orders
     def open_order_lists(self): return self.lists
 
 
@@ -103,3 +103,19 @@ def test_binance_api_restrictions_endpoint_is_signed_read_only():
         assert calls == [("GET", "/sapi/v1/account/apiRestrictions", None, True)]
     finally:
         monkeypatch.undo()
+
+
+
+def test_missing_symbol_permissions_fail_closed():
+    client = FakeClient()
+    info = client.exchange_info_symbol
+    client.exchange_info_symbol = lambda symbol: {
+        **info(symbol), "permissions": None,
+    }
+    assert "symbol_spot_permission_missing" in run(client)
+
+
+def test_open_orders_on_any_symbol_block_dedicated_account():
+    client = FakeClient()
+    client.orders = [{"orderId": 9, "symbol": "ETHUSDT"}]
+    assert "open_orders_present" in run(client)

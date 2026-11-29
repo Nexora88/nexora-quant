@@ -59,7 +59,7 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
     if info.get("status") != "TRADING":
         blockers.append("symbol_not_trading")
     permissions = info.get("permissions")
-    if isinstance(permissions, list) and "SPOT" not in permissions:
+    if not isinstance(permissions, list) or "SPOT" not in permissions:
         blockers.append("symbol_spot_permission_missing")
 
     filters = info.get("filters")
@@ -99,7 +99,9 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
                 if free < required:
                     blockers.append("free_quote_below_minimum_protected_entry")
 
-    if client.open_orders(symbol):
+    # This is a dedicated-account check: any outstanding order on any symbol
+    # is treated as an unresolved external activity and blocks readiness.
+    if client.open_orders():
         blockers.append("open_orders_present")
     if client.open_order_lists():
         blockers.append("open_order_lists_present")
