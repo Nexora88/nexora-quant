@@ -1,0 +1,59 @@
+name: Self-hosted Windows checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-hosted-windows-checks
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    name: Compile, Ruff, and Pytest on the owner's Windows PC
+    # Manual dispatch from main only. Never run untrusted pull-request code on this machine.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 35
+    steps:
+      - name: Checkout trusted main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project and test dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -e ".[dev]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          python -m compileall -q app tests scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Ruff
+        shell: pwsh
+        run: |
+          python -m ruff check app tests scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pytest
+        shell: pwsh
+        env:
+          TRADING_MODE: paper
+          BINANCE_TESTNET: "true"
+          NEXORA_SKIP_ENGINE: "1"
+          STARTING_CASH_USDT: "100"
+        run: |
+          python -m pytest tests/ -q --tb=short -ra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
