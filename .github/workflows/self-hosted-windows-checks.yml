@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Locate an installed Python 3.11+
-        shell: pwsh
+        shell: powershell
         run: |
           $py = Get-Command py -ErrorAction SilentlyContinue
           if ($py) {
@@ -46,7 +46,7 @@ jobs:
           exit 1
 
       - name: Install project and test dependencies
-        shell: pwsh
+        shell: powershell
         run: |
           $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
           if ($parts.Length -gt 1) {
@@ -61,7 +61,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile
-        shell: pwsh
+        shell: powershell
         run: |
           if ($env:NEXORA_PYTHON -match ' -3\.') {
             $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
@@ -72,7 +72,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Ruff
-        shell: pwsh
+        shell: powershell
         run: |
           if ($env:NEXORA_PYTHON -match ' -3\.') {
             $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
@@ -83,7 +83,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Pytest
-        shell: pwsh
+        shell: powershell
         env:
           TRADING_MODE: paper
           BINANCE_TESTNET: "true"
