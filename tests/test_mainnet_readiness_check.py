@@ -119,3 +119,33 @@ def test_open_orders_on_any_symbol_block_dedicated_account():
     client = FakeClient()
     client.orders = [{"orderId": 9, "symbol": "ETHUSDT"}]
     assert "open_orders_present" in run(client)
+
+
+
+def test_new_nested_permission_sets_accept_explicit_spot_grant():
+    client = FakeClient()
+    original = client.exchange_info_symbol
+    client.exchange_info_symbol = lambda symbol: {
+        **original(symbol), "permissions": None,
+        "permissionSets": [["SPOT", "MARGIN"]],
+    }
+    assert "symbol_spot_permission_missing" not in run(client)
+
+
+def test_permission_sets_without_spot_still_block():
+    client = FakeClient()
+    original = client.exchange_info_symbol
+    client.exchange_info_symbol = lambda symbol: {
+        **original(symbol), "permissions": None,
+        "permissionSets": [["MARGIN"]],
+    }
+    assert "symbol_spot_permission_missing" in run(client)
+
+
+def test_unknown_permission_schema_fails_closed():
+    client = FakeClient()
+    original = client.exchange_info_symbol
+    client.exchange_info_symbol = lambda symbol: {
+        **original(symbol), "permissions": None, "permissionSets": None,
+    }
+    assert "symbol_spot_permission_missing" in run(client)
