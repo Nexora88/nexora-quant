@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import pytest
+
+from app.margin_lifecycle import MarginLifecycleBlocked, MarginLifecycleCoordinator
+
+
+class Store:
+    def __init__(self):
+        self.data = {}
+        self.flushes = 0
+
+    def _require_live_durability(self):
+        return None
+
+    def save_state(self, key, value):
+        self.data[key] = dict(value)
+
+    def load_state(self, key):
+        return self.data.get(key)
+
+    def flush(self):
+        self.flushes += 1
+
+
+class FakeMargin:
+    mode = "cross"
+
+    def __init__(self):
+        self.calls = []
+        self.fail_at = None
+
+    def account(self):
+        return {"marginLevel": "5.0", "borrowEnabled": True, "tradeEnabled": True,
+                "userAssets": [{"asset": "USDT", "free": "100"}]}
+
+    def max_borrowable(self, asset):
+        return {"amount": "10"}
+
+    def borrow_repay(self, **kwargs):
+        self.calls.append(("borrow", kwargs))
+        if self.fail_at == "borrow":
+            raise TimeoutError()
+        return {"tranId": 11}
+
+    def market_order(self, **kwargs):
+        self.calls.append(("order", kwargs))
+        if self.fail_at == "order":
+            raise TimeoutError()
+        return {"orderId": 22, "executedQty": "0.01"}
+
+    def place_oco(self, **kwargs):
+        self.calls.append(("oco", kwargs))
+        if self.fail_at == "oco":
+            raise TimeoutError()
+        return {"orderListId": 33}
+
+
+def coordinator(client=None, store=None):
+    return MarginLifecycleCoordinator(
+        client or FakeMargin(), store or Store(), state_key="margin:BTCUSDT",
+        min_margin_level=2.0, max_borrow_fraction=0.5,
+    )
+
+
+def open_long(c):
+    return c.open_position(
+        direction="long", borrow_asset="USDT", borrow_amount=2,
+        order_side="BUY", quantity=0.01, client_order_id="nq-long-1",
+        oco_side="SELL", take_profit_price=70000, stop_price=65000,
+        stop_limit_price=64900, oco_client_order_id="nq-long-oco-1",
+    )
+
+
+def test_margin_long_persists_borrow_entry_and_exchange_oco():
+    store = Store()
+    client = FakeMargin()
+    result = open_long(coordinator(client, store))
+    assert result["status"] == "protected"
+    assert result["order_list_id"] == 33
+    assert [call[0] for call in client.calls] == ["borrow", "order", "oco"]
+    assert store.flushes >= 4
+
+
+def test_margin_short_uses_sell_entry_and_buy_protection():
+    client = FakeMargin()
+    c = coordinator(client)
+    result = c.open_position(
+        direction="short", borrow_asset="BTC", borrow_amount=0.01,
+        order_side="SELL", quantity=0.01, client_order_id="nq-short-1",
+        oco_side="BUY", take_profit_price=60000, stop_price=65000,
+        stop_limit_price=65100, oco_client_order_id="nq-short-oco-1",
+    )
+    assert result["status"] == "protected"
+    assert client.calls[1][1]["side"] == "SELL"
+    assert client.calls[2][1]["side"] == "BUY"
+
+
+@pytest.mark.parametrize("failure", ["borrow", "order", "oco"])
+def test_uncertain_margin_side_effect_is_durable_and_blocks_retries(failure):
+    client = FakeMargin()
+    client.fail_at = failure
+    c = coordinator(client)
+    with pytest.raises(MarginLifecycleBlocked, match="unresolved"):
+        open_long(c)
+    assert c.state()["status"] == "reconciliation_required"
+    call_count = len(client.calls)
+    with pytest.raises(MarginLifecycleBlocked, match="blocked"):
+        open_long(c)
+    assert len(client.calls) == call_count
+
+
+def test_margin_entry_rejects_weak_exchange_margin_level():
+    client = FakeMargin()
+    client.account = lambda: {"marginLevel": "1.2", "borrowEnabled": True, "tradeEnabled": True}
+    with pytest.raises(MarginLifecycleBlocked, match="margin level"):
+        open_long(coordinator(client))
+
+
+def test_margin_entry_rejects_borrow_disabled():
+    client = FakeMargin()
+    client.account = lambda: {"marginLevel": "5", "borrowEnabled": False, "tradeEnabled": True}
+    with pytest.raises(MarginLifecycleBlocked, match="disabled"):
+        open_long(coordinator(client))
+
+
+def test_margin_entry_caps_borrow_to_configured_fraction():
+    with pytest.raises(MarginLifecycleBlocked, match="configured fraction"):
+        open_long(coordinator())
+
+
+def test_margin_state_requires_durable_store():
+    class UnsafeStore(Store):
+        def _require_live_durability(self):
+            raise RuntimeError("not durable")
+    with pytest.raises(RuntimeError, match="not durable"):
+        coordinator(store=UnsafeStore()).state()
+
+
+def test_margin_flat_acknowledgement_requires_all_exchange_confirmations():
+    c = coordinator()
+    c._save({"version": 1, "status": "reconciliation_required"})
+    with pytest.raises(MarginLifecycleBlocked, match="zero position"):
+        c.acknowledge_flat_after_reconciliation(
+            exchange_flat_confirmed=True, liabilities_zero_confirmed=False,
+            open_orders_zero_confirmed=True,
+        )
+    c.acknowledge_flat_after_reconciliation(
+        exchange_flat_confirmed=True, liabilities_zero_confirmed=True,
+        open_orders_zero_confirmed=True,
+    )
+    assert c.state()["status"] == "flat"
