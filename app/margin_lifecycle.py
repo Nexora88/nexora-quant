@@ -277,3 +277,104 @@ class MarginLifecycleCoordinator:
             raise MarginLifecycleBlocked(
                 "Margin close is unresolved; inspect Binance OCO, order, balance and liability history before resuming"
             ) from exc
+
+
+    def reconcile_startup(self) -> dict[str, Any]:
+        """Verify persisted Margin state against Binance before allowing a restart.
+
+        This method is read-only: it never borrows, repays, cancels, or places orders.
+        Any mismatch or ambiguous lifecycle stage is durably blocked for operator review.
+        """
+        current = self.state()
+        status = str(current.get("status", "flat"))
+        try:
+            account = self.client.account()
+            if not isinstance(account, dict):
+                raise MarginLifecycleBlocked("Margin account snapshot is invalid")
+
+            if self.client.mode == "cross":
+                assets = account.get("userAssets")
+                if not isinstance(assets, list):
+                    raise MarginLifecycleBlocked("Cross Margin asset liabilities are unavailable")
+                liabilities = []
+                for row in assets:
+                    if not isinstance(row, dict):
+                        raise MarginLifecycleBlocked("Cross Margin asset row is invalid")
+                    debt = float(row.get("borrowed") or 0) + float(row.get("interest") or 0)
+                    if not math.isfinite(debt) or debt < 0:
+                        raise MarginLifecycleBlocked("Cross Margin liability is invalid")
+                    if debt > 1e-12:
+                        liabilities.append((str(row.get("asset", "")).upper(), debt))
+                margin_level = float(account.get("marginLevel") or 0)
+            else:
+                pairs = account.get("assets")
+                if not isinstance(pairs, list) or len(pairs) != 1 or not isinstance(pairs[0], dict):
+                    raise MarginLifecycleBlocked("Isolated Margin account snapshot is incomplete")
+                liabilities = []
+                for field in ("baseAsset", "quoteAsset"):
+                    row = pairs[0].get(field) or {}
+                    if not isinstance(row, dict):
+                        raise MarginLifecycleBlocked("Isolated Margin asset row is invalid")
+                    debt = float(row.get("borrowed") or 0) + float(row.get("interest") or 0)
+                    if not math.isfinite(debt) or debt < 0:
+                        raise MarginLifecycleBlocked("Isolated Margin liability is invalid")
+                    if debt > 1e-12:
+                        liabilities.append((str(row.get("asset", "")).upper(), debt))
+                margin_level = float(pairs[0].get("marginLevel") or 0)
+
+            if not math.isfinite(margin_level):
+                raise MarginLifecycleBlocked("Exchange margin level is invalid")
+            open_orders = self.client.open_orders()
+            if not isinstance(open_orders, list):
+                raise MarginLifecycleBlocked("Margin open-order snapshot is invalid")
+
+            if status == "flat":
+                if open_orders or liabilities:
+                    raise MarginLifecycleBlocked("Persisted flat state conflicts with exchange orders or liabilities")
+                return {"status": "flat", "verified": True, "open_orders": 0, "liabilities": 0}
+
+            if status != "protected":
+                raise MarginLifecycleBlocked(
+                    f"Persisted Margin stage {status!r} is not safe for automatic restart"
+                )
+
+            if margin_level <= self.min_margin_level:
+                raise MarginLifecycleBlocked("Exchange margin level is at or below the restart safety floor")
+            asset = str(current.get("borrow_asset", "")).upper()
+            if not asset or not any(name == asset and amount > 1e-12 for name, amount in liabilities):
+                raise MarginLifecycleBlocked("Expected Margin liability is absent from the exchange account")
+            list_id = int(current.get("order_list_id", -1))
+            order_list = self.client.order_list(order_list_id=list_id)
+            if int(order_list.get("orderListId", -2)) != list_id:
+                raise MarginLifecycleBlocked("Persisted protective OCO ID does not match Binance")
+            list_status = str(order_list.get("listStatusType", "")).upper()
+            if list_status not in {"EXEC_STARTED", "EXECUTING"}:
+                raise MarginLifecycleBlocked("Exchange-hosted protective OCO is not active")
+            if len(open_orders) < 2:
+                raise MarginLifecycleBlocked("Both protective OCO legs are not visible as open orders")
+
+            recovered = {
+                **current,
+                "status": "protected",
+                "stage": "restart_reconciled",
+                "last_reconciled_at": time.time(),
+                "exchange_margin_level": margin_level,
+                "exchange_open_order_count": len(open_orders),
+                "exchange_liability": next(amount for name, amount in liabilities if name == asset),
+            }
+            self._save(recovered)
+            return dict(recovered)
+        except Exception as exc:
+            blocked = {
+                **current,
+                "status": "reconciliation_required",
+                "stage": "restart_reconciliation_failed",
+                "reconciliation_error_type": type(exc).__name__,
+                "reconciliation_failed_at": time.time(),
+            }
+            self._save(blocked)
+            if isinstance(exc, MarginLifecycleBlocked):
+                raise
+            raise MarginLifecycleBlocked(
+                "Margin restart reconciliation failed; trading remains blocked"
+            ) from exc
