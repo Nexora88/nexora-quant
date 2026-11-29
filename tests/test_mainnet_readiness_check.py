@@ -13,7 +13,9 @@ class FakeClient:
         self.restrictions = {
             "enableReading": True, "enableSpotAndMarginTrading": True,
             "enableWithdrawals": False, "enableMargin": False,
-            "enableFutures": False, "enableInternalTransfer": False, "ipRestrict": True,
+            "enableFutures": False, "enableInternalTransfer": False,
+            "permitsUniversalTransfer": False, "enablePortfolioMarginTrading": False,
+            "enableVanillaOptions": False, "enableFixApiTrade": False, "ipRestrict": True,
         }
         self.account_payload = {
             "canTrade": True,
@@ -50,6 +52,10 @@ def test_mainnet_readiness_passes_only_with_spot_only_restrictions():
     ("enableMargin", True, "api_permission_mismatch:enableMargin"),
     ("enableFutures", True, "api_permission_mismatch:enableFutures"),
     ("enableInternalTransfer", True, "api_permission_mismatch:enableInternalTransfer"),
+    ("permitsUniversalTransfer", True, "api_permission_mismatch:permitsUniversalTransfer"),
+    ("enablePortfolioMarginTrading", True, "api_permission_mismatch:enablePortfolioMarginTrading"),
+    ("enableVanillaOptions", True, "api_permission_mismatch:enableVanillaOptions"),
+    ("enableFixApiTrade", True, "api_permission_mismatch:enableFixApiTrade"),
     ("ipRestrict", False, "api_permission_mismatch:ipRestrict"),
     ("enableSpotAndMarginTrading", False, "api_permission_mismatch:enableSpotAndMarginTrading"),
 ])
