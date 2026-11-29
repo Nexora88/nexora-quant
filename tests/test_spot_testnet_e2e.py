@@ -38,8 +38,12 @@ def test_spot_testnet_market_oco_restart_cancel_and_exit(tmp_path):
     with PaperStore(db, async_writes=False) as store:
         ex = executor(store)
         step = float(ex._load_filters()["LOT_SIZE"]["stepSize"])
+        # Preserve any pre-existing simulated BTC in the Testnet account. The
+        # executor starts with zero position and may only sell the BTC bought
+        # by this test; requiring an empty account incorrectly rejected users
+        # whose Testnet faucet had already funded BTC.
         base_before = client.free_balance("BTC")
-        assert 0 <= base_before < step, "Use an isolated Testnet account with no tradable BTC"
+        assert base_before >= 0, "Testnet BTC baseline must be a valid non-negative balance"
         assert not client.open_orders(SYMBOL)
         assert not client.open_order_lists()
         ex.cash_usdt = ex.starting_cash_usdt = client.free_balance("USDT")
@@ -73,6 +77,8 @@ def test_spot_testnet_market_oco_restart_cancel_and_exit(tmp_path):
         assert not client.open_orders(SYMBOL)
         assert not client.open_order_lists()
         assert ex.base_quantity < step
-        assert client.free_balance("BTC") - base_before < step
+        assert abs(client.free_balance("BTC") - base_before) < step, (
+            "Testnet BTC balance must return to its original baseline; pre-existing assets must be preserved"
+        )
         assert len(ex.trades) >= 2
         assert store.load_state(STATE_KEY)["account"]["trades"] == ex.trades
