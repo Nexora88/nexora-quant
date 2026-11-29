@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import pytest
+
+from app.binance_rest import BinanceRestClient
+from scripts.mainnet_readiness_check import audit
+
+
+class FakeClient:
+    testnet = False
+
+    def __init__(self):
+        self.restrictions = {
+            "enableReading": True, "enableSpotAndMarginTrading": True,
+            "enableWithdrawals": False, "enableMargin": False,
+            "enableFutures": False, "enableInternalTransfer": False, "ipRestrict": True,
+        }
+        self.account_payload = {
+            "canTrade": True,
+            "balances": [
+                {"asset": "USDT", "free": "100", "locked": "0"},
+                {"asset": "BTC", "free": "0", "locked": "0"},
+            ],
+        }
+        self.orders = []
+        self.lists = []
+
+    def api_restrictions(self): return self.restrictions
+    def account(self): return self.account_payload
+    def exchange_info_symbol(self, symbol):
+        return {
+            "symbol": symbol.upper(), "status": "TRADING", "permissions": ["SPOT"],
+            "baseAsset": "BTC", "quoteAsset": "USDT",
+            "filters": [{"filterType": "NOTIONAL", "minNotional": "5"}],
+        }
+    def open_orders(self, symbol): return self.orders
+    def open_order_lists(self): return self.lists
+
+
+def run(client):
+    return audit(client, symbol="btcusdt", fee_rate=0.001, stop_loss_pct=0.5)
+
+
+def test_mainnet_readiness_passes_only_with_spot_only_restrictions():
+    assert run(FakeClient()) == []
+
+
+@pytest.mark.parametrize(("field", "value", "expected"), [
+    ("enableWithdrawals", True, "api_permission_mismatch:enableWithdrawals"),
+    ("enableMargin", True, "api_permission_mismatch:enableMargin"),
+    ("enableFutures", True, "api_permission_mismatch:enableFutures"),
+    ("enableInternalTransfer", True, "api_permission_mismatch:enableInternalTransfer"),
+    ("ipRestrict", False, "api_permission_mismatch:ipRestrict"),
+    ("enableSpotAndMarginTrading", False, "api_permission_mismatch:enableSpotAndMarginTrading"),
+])
+def test_permission_mismatch_blocks(field, value, expected):
+    client = FakeClient()
+    client.restrictions[field] = value
+    assert expected in run(client)
+
+
+def test_open_orders_or_order_lists_block_readiness():
+    client = FakeClient()
+    client.orders = [{"orderId": 1}]
+    client.lists = [{"orderListId": 2}]
+    blockers = run(client)
+    assert "open_orders_present" in blockers
+    assert "open_order_lists_present" in blockers
+
+
+def test_existing_base_position_blocks_readiness():
+    client = FakeClient()
+    client.account_payload["balances"][1]["free"] = "0.01"
+    assert "existing_base_position_requires_reconciliation" in run(client)
+
+
+def test_small_quote_balance_is_not_forced_to_exchange_minimum():
+    client = FakeClient()
+    client.account_payload["balances"][0]["free"] = "5"
+    assert "free_quote_below_minimum_protected_entry" in run(client)
+
+
+def test_mainnet_readiness_refuses_testnet():
+    client = FakeClient()
+    client.testnet = True
+    assert audit(client, symbol="BTCUSDT", fee_rate=0.001, stop_loss_pct=0.5) == [
+        "wrong_network_not_mainnet"
+    ]
+
+
+def test_binance_api_restrictions_endpoint_is_signed_read_only():
+    client = BinanceRestClient(api_key="key", api_secret="secret", testnet=False)
+    calls = []
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(
+        client, "_request",
+        lambda method, path, params=None, *, signed=False: calls.append(
+            (method, path, params, signed)
+        ) or {"enableWithdrawals": False},
+    )
+    try:
+        assert client.api_restrictions()["enableWithdrawals"] is False
+        assert calls == [("GET", "/sapi/v1/account/apiRestrictions", None, True)]
+    finally:
+        monkeypatch.undo()
