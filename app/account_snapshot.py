@@ -63,32 +63,39 @@ def account_snapshot() -> dict[str, Any]:
         }
         return result
 
-    cross = client._request("GET", "/sapi/v1/margin/account", signed=True)
-    user_assets = cross.get("userAssets", []) if isinstance(cross, dict) else []
-    margin_assets = []
-    for item in user_assets:
-        if not isinstance(item, dict):
-            continue
-        asset = str(item.get("asset") or "").upper()
-        if not asset:
-            continue
-        margin_assets.append({
-            "asset": asset,
-            "free": str(item.get("free") or "0"),
-            "locked": str(item.get("locked") or "0"),
-            "borrowed": str(item.get("borrowed") or "0"),
-            "interest": str(item.get("interest") or "0"),
-            "net_asset": str(item.get("netAsset") or "0"),
-        })
-    result["margin"] = {
-        "available": True,
-        "trade_enabled": bool(cross.get("tradeEnabled", False)),
-        "borrow_enabled": bool(cross.get("borrowEnabled", False)),
-        "margin_level": str(cross.get("marginLevel") or ""),
-        "total_asset_btc": str(cross.get("totalAssetOfBtc") or "0"),
-        "total_liability_btc": str(cross.get("totalLiabilityOfBtc") or "0"),
-        "assets": margin_assets,
-    }
+    try:
+        cross = client._request("GET", "/sapi/v1/margin/account", signed=True)
+        user_assets = cross.get("userAssets", []) if isinstance(cross, dict) else []
+        margin_assets = []
+        for item in user_assets:
+            if not isinstance(item, dict):
+                continue
+            asset = str(item.get("asset") or "").upper()
+            if not asset:
+                continue
+            margin_assets.append({
+                "asset": asset,
+                "free": str(item.get("free") or "0"),
+                "locked": str(item.get("locked") or "0"),
+                "borrowed": str(item.get("borrowed") or "0"),
+                "interest": str(item.get("interest") or "0"),
+                "net_asset": str(item.get("netAsset") or "0"),
+            })
+        result["margin"] = {
+            "available": True,
+            "trade_enabled": bool(cross.get("tradeEnabled", False)),
+            "borrow_enabled": bool(cross.get("borrowEnabled", False)),
+            "margin_level": str(cross.get("marginLevel") or ""),
+            "total_asset_btc": str(cross.get("totalAssetOfBtc") or "0"),
+            "total_liability_btc": str(cross.get("totalLiabilityOfBtc") or "0"),
+            "assets": margin_assets,
+        }
+    except Exception as exc:
+        result["margin"] = {
+            "available": False,
+            "reason": "cross_margin_account_unavailable",
+            "error_type": type(exc).__name__,
+        }
 
     # Isolated Margin is a separate account and is queried independently.
     # A missing/disabled isolated account must not invalidate the Spot snapshot.
