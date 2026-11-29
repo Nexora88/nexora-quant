@@ -528,3 +528,46 @@ def status() -> dict:
 def portfolio() -> dict:
     mark = state.latest_book.bid if state.latest_book else None
     return state.executor.snapshot(mark) if state.executor else {"status": "not_started"}
+
+
+
+@app.get("/account/balances")
+def account_balances() -> JSONResponse:
+    """Read live Binance Spot and Margin balances without placing any orders."""
+    from app.config import settings as _s
+
+    if _s.trading_mode != "live":
+        return JSONResponse(
+            status_code=409,
+            content={"available": False, "reason": "Account balances require TRADING_MODE=live."},
+        )
+    if not _s.binance_api_key or not _s.binance_api_secret:
+        return JSONResponse(
+            status_code=503,
+            content={"available": False, "reason": "Binance API credentials are not configured."},
+        )
+    try:
+        from app.binance_rest import BinanceRestClient
+        from app.binance_accounts import account_snapshot
+
+        client = BinanceRestClient(
+            api_key=_s.binance_api_key,
+            api_secret=_s.binance_api_secret,
+            testnet=_s.binance_testnet,
+        )
+        snapshot = account_snapshot(client)
+        # A failed/unsupported Margin endpoint must never hide a successful Spot balance.
+        return JSONResponse(content={"available": True, **snapshot})
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning(
+            "Binance account snapshot unavailable (%s)", type(exc).__name__
+        )
+        return JSONResponse(
+            status_code=502,
+            content={
+                "available": False,
+                "reason": "Binance account data could not be verified. No balance was fabricated.",
+                "error_type": type(exc).__name__,
+            },
+        )
