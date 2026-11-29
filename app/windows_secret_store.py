@@ -23,8 +23,8 @@ def load_windows_binance_credentials() -> dict[str, str]:
     if not key_path.is_file() or not secret_path.is_file():
         return {}
     script = r"""
-$keySecure = ConvertTo-SecureString -String (Get-Content -LiteralPath $args[0] -Raw)
-$secretSecure = ConvertTo-SecureString -String (Get-Content -LiteralPath $args[1] -Raw)
+$keySecure = ConvertTo-SecureString -String (Get-Content -LiteralPath $env:NEXORA_DPAPI_KEY_FILE -Raw)
+$secretSecure = ConvertTo-SecureString -String (Get-Content -LiteralPath $env:NEXORA_DPAPI_SECRET_FILE -Raw)
 $keyPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($keySecure)
 $secretPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secretSecure)
 try {
@@ -38,8 +38,9 @@ try {
 }
 """
     result = subprocess.run(
-        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-         script, str(key_path), str(secret_path)],
+        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        env={**os.environ, "NEXORA_DPAPI_KEY_FILE": str(key_path),
+             "NEXORA_DPAPI_SECRET_FILE": str(secret_path)},
         capture_output=True, text=True, timeout=15, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
