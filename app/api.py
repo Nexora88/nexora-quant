@@ -197,6 +197,14 @@ canvas{height:168px!important}
     </div>
   </div>
   <div class=\"footer\">Edge olmadan islem yok; round-trip komisyon ve kayma hesaba katilir. Yatirim tavsiyesi degildir.</div>
+  <div class=\"card\" id=\"accountcard\" style=\"margin-top:10px\">
+    <h2>Binance gerçek hesap bakiyesi</h2>
+    <div class=\"sub\" id=\"accountmeta\">Canlı hesap verisi bekleniyor</div>
+    <div class=\"row\" style=\"margin-top:10px;grid-template-columns:1fr 1fr\">
+      <div><h2>Normal Spot</h2><div class=\"why\" id=\"spotbalances\">Henüz doğrulanmadı</div></div>
+      <div><h2>Spot Margin (Çapraz hesap özeti)</h2><div class=\"why\" id=\"marginbalances\">Henüz doğrulanmadı</div></div>
+    </div>
+  </div>
 </main>
 <script>
 const el=id=>document.getElementById(id);
@@ -346,6 +354,28 @@ async function tick(){
     el('ln').textContent=L.note||'No learner update yet';
   }catch(e){console.warn(e);el('pills').innerHTML='<span class=\"pill off\">DASHBOARD DATA ERROR</span>'}finally{updating=false}
 }
+async function accountTick(){
+  const meta=el('accountmeta'),spot=el('spotbalances'),margin=el('marginbalances');
+  try{
+    const response=await fetch('/account/balances',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok||!data.available){
+      meta.textContent=data.reason||'Binance hesabı doğrulanamadı';
+      spot.textContent='Canlı bakiye yok';margin.textContent='Canlı marjin verisi yok';return;
+    }
+    meta.textContent=(data.environment||'')+' · Son doğrulama: '+String(data.fetched_at||'').replace('T',' ').slice(0,19);
+    const rows=data.spot?.balances||[];
+    spot.innerHTML=rows.length?'<table><thead><tr><th>Varlık</th><th>Serbest</th><th>Kilitli</th><th>Toplam</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.asset)+'</td><td>'+num(x.free,8)+'</td><td>'+num(x.locked,8)+'</td><td>'+num(x.total,8)+'</td></tr>').join('')+'</tbody></table>':'Spot hesabında bakiye bulunamadı';
+    const m=data.cross_margin||{};
+    if(!m.available){margin.textContent=m.reason||'Margin hesabı kullanılamıyor';}
+    else{
+      const head='Marjin seviyesi: '+esc(m.margin_level??'N/A')+' · Borç alma: '+(m.borrow_enabled?'Açık':'Kapalı');
+      const mrows=m.balances||[];
+      margin.innerHTML='<div>'+head+'</div>'+(mrows.length?'<table><thead><tr><th>Varlık</th><th>Serbest</th><th>Borç</th><th>Faiz</th><th>Net</th></tr></thead><tbody>'+mrows.map(x=>'<tr><td>'+esc(x.asset)+'</td><td>'+num(x.free,8)+'</td><td>'+num(x.borrowed,8)+'</td><td>'+num(x.interest,8)+'</td><td>'+num(x.net_asset,8)+'</td></tr>').join('')+'</tbody></table>':'Margin varlığı bulunamadı');
+    }
+  }catch(e){meta.textContent='Hesap verisi alınamadı; tahmini bakiye gösterilmiyor';spot.textContent='Bağlantı hatası';margin.textContent='Bağlantı hatası'}
+}
+setInterval(accountTick,15000);accountTick();
 setInterval(tick,1200);tick();
 </script>
 </body>
