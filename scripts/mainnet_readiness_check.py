@@ -100,8 +100,13 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
             if len(rows) != 1:
                 blockers.append(f"account_balance_row_invalid:{asset}")
                 continue
-            free = float(rows[0].get("free") or 0)
-            locked = float(rows[0].get("locked") or 0)
+            raw_free = rows[0].get("free") or 0
+            raw_locked = rows[0].get("locked") or 0
+            if isinstance(raw_free, bool) or isinstance(raw_locked, bool):
+                blockers.append(f"account_balance_invalid:{asset}")
+                continue
+            free = float(raw_free)
+            locked = float(raw_locked)
             if not math.isfinite(free) or not math.isfinite(locked) or min(free, locked) < 0:
                 blockers.append(f"account_balance_invalid:{asset}")
             if asset == base and free + locked > 1e-12:
