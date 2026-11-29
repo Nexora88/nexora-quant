@@ -204,3 +204,48 @@ def test_margin_close_requires_confirmed_protection_cancellation():
     with pytest.raises(MarginLifecycleBlocked, match="unresolved"):
         c.close_position(close_client_order_id="nq-long-close-3")
     assert c.state()["status"] == "reconciliation_required"
+
+
+
+def test_margin_startup_reconciliation_recovers_only_verified_protected_state():
+    client = FakeMargin()
+    store = Store()
+    c = coordinator(client, store)
+    open_long(c)
+    client.order_list = lambda **kwargs: {"orderListId": 33, "listStatusType": "EXECUTING"}
+    client.open_orders = lambda: [
+        {"orderId": 101, "orderListId": 33},
+        {"orderId": 102, "orderListId": 33},
+    ]
+    result = c.reconcile_startup()
+    assert result["status"] == "protected"
+    assert result["stage"] == "restart_reconciled"
+    assert result["exchange_open_order_count"] == 2
+
+
+def test_margin_startup_reconciliation_blocks_missing_protection():
+    client = FakeMargin()
+    store = Store()
+    c = coordinator(client, store)
+    open_long(c)
+    client.order_list = lambda **kwargs: {"orderListId": 33, "listStatusType": "ALL_DONE"}
+    with pytest.raises(MarginLifecycleBlocked, match="OCO is not active"):
+        c.reconcile_startup()
+    assert c.state()["status"] == "reconciliation_required"
+
+
+def test_margin_startup_reconciliation_blocks_unresolved_close_stage():
+    client = FakeMargin()
+    store = Store()
+    c = coordinator(client, store)
+    c._save({"version": 1, "status": "closing", "direction": "long"})
+    with pytest.raises(MarginLifecycleBlocked, match="not safe for automatic restart"):
+        c.reconcile_startup()
+    assert c.state()["status"] == "reconciliation_required"
+
+
+def test_margin_startup_reconciliation_verifies_flat_account():
+    client = FakeMargin()
+    client._asset_liability = lambda asset: (0.0, True)
+    result = coordinator(client).reconcile_startup()
+    assert result == {"status": "flat", "verified": True, "open_orders": 0, "liabilities": 0}
