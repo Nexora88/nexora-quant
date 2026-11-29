@@ -1,0 +1,54 @@
+name: Verify Binance Mainnet bot runtime credentials (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binance-mainnet-runtime-readonly
+  cancel-in-progress: false
+
+jobs:
+  runtime-readonly:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Checkout trusted main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install bot runtime dependencies
+        shell: powershell
+        run: python -m pip install -e .
+      - name: Verify bot DPAPI loader and signed Mainnet account read
+        shell: powershell
+        run: |
+          @'
+          import os
+          import sys
+          from app.config import Settings
+          from app.binance_rest import BinanceRestClient
+
+          settings = Settings()
+          if not settings.binance_api_key or not settings.binance_api_secret:
+              raise SystemExit("FAIL: Bot configuration did not load both DPAPI credentials.")
+          client = BinanceRestClient(
+              api_key=settings.binance_api_key,
+              api_secret=settings.binance_api_secret,
+              testnet=False,
+          )
+          account = client.account()
+          if not isinstance(account, dict) or not isinstance(account.get("balances"), list):
+              raise SystemExit("FAIL: Binance account response has no valid balances collection.")
+          if not isinstance(account.get("canTrade"), bool):
+              raise SystemExit("FAIL: Binance account permissions response is incomplete.")
+          print("SUCCESS: Bot Settings loaded both Windows DPAPI credentials.")
+          print("SUCCESS: Bot Binance REST client completed signed Mainnet account read.")
+          print(f"Spot trading permission: {account['canTrade']}.")
+          print(f"Asset rows returned: {len(account['balances'])}. Balance amounts were not logged.")
+          print("READ-ONLY: no orders, transfers, borrowing, or repayments were submitted.")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
