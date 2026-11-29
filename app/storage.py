@@ -23,18 +23,39 @@ def exclusive_live_worker(db_path: str):
     """Hold this local-volume lock for the whole live worker lifetime."""
     if db_path == ":memory:":
         raise RuntimeError("Live worker requires a persistent local database")
-    try:
-        import fcntl
-    except ImportError as exc:
-        raise RuntimeError("Live worker requires POSIX filesystem locking") from exc
     db = Path(db_path).resolve()
     db.parent.mkdir(parents=True, exist_ok=True)
-    with db.with_name(db.name + ".worker.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError("A live worker already owns this database") from exc
-        yield
+    lock_path = db.with_name(db.name + ".worker.lock")
+    if __import__("os").name == "nt":
+        import msvcrt
+
+        with lock_path.open("a+b") as lock:
+            lock.seek(0, 2)
+            if lock.tell() == 0:
+                lock.write(b"\\0")
+                lock.flush()
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError("A live worker already owns this database") from exc
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        with lock_path.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("A live worker already owns this database") from exc
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 class PaperStore:
