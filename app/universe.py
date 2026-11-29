@@ -53,7 +53,7 @@ def default_universe() -> list[str]:
 def fetch_24h_tickers(symbols: list[str] | None = None, *, timeout: float = 12.0) -> list[dict[str, Any]]:
     url = MAINNET_TICKER
     req = urllib.request.Request(url, headers={"User-Agent": "NexoraQuant/universe"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310: fixed HTTPS Binance REST endpoint
         data = json.loads(resp.read().decode())
     if not isinstance(data, list):
         return []
