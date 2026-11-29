@@ -143,7 +143,7 @@ class Settings:
     cors_origins: str = os.getenv("CORS_ORIGINS", "")
     jwt_secret: str = os.getenv("NEXORA_JWT_SECRET", "")
     jwt_ttl_seconds: int = int(os.getenv("NEXORA_JWT_TTL_SECONDS", "86400"))
-    host: str = os.getenv("HOST", "0.0.0.0")
+    host: str = os.getenv("HOST", "0.0.0.0")  # nosec B104: configurable service bind address
     port: int = int(os.getenv("PORT", "8000"))
 
     def approval_profile(self) -> dict:

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -15,6 +16,9 @@ log = logging.getLogger(__name__)
 
 
 def _post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("alert webhook must be an HTTPS URL without embedded credentials")
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -22,7 +26,7 @@ def _post_json(url: str, payload: dict[str, Any], timeout: float = 5.0) -> None:
         headers={"Content-Type": "application/json", "User-Agent": "nexora-quant/1.0"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310: HTTPS-only validated webhook
         resp.read()
 
 

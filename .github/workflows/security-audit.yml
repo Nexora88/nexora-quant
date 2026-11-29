@@ -1,0 +1,28 @@
+name: Security audit
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install runtime dependencies and security scanners
+        run: |
+          python -m pip install -U pip setuptools wheel
+          python -m pip install "websockets>=12.0,<18" "python-dotenv>=1.0,<2" "fastapi>=0.110,<1" "uvicorn[standard]>=0.27,<1" "defusedxml>=0.7.1,<1" pip-audit bandit
+      - name: Audit installed third-party dependencies for known vulnerabilities
+        run: python -m pip_audit --strict
+      - name: Static security scan of application and scripts
+        run: python -m bandit -r app scripts -ll -ii

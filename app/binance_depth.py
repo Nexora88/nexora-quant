@@ -32,7 +32,7 @@ def _snapshot(symbol: str, *, testnet: bool = False) -> dict[str, Any]:
     query = urllib.parse.urlencode({"symbol": symbol.upper(), "limit": SNAPSHOT_LIMIT})
     endpoint = f"{TESTNET_REST}/api/v3/depth" if testnet else REST_BASE
     request = urllib.request.Request(f"{endpoint}?{query}", headers={"User-Agent": "NexoraQuant/0.1"})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with urllib.request.urlopen(request, timeout=10) as response:  # nosec B310: fixed HTTPS Binance REST endpoint
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data.get("lastUpdateId"), int):
         raise ValueError("Invalid Binance depth snapshot")
