@@ -20,6 +20,9 @@ jobs:
     steps:
       - name: Checkout trusted main branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install bot runtime dependencies
+        shell: powershell
+        run: python -m pip install -e .
       - name: Verify bot DPAPI loader and signed Mainnet account read
         shell: powershell
         run: |
