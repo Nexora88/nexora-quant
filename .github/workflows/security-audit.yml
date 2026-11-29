@@ -21,7 +21,7 @@ jobs:
       - name: Install runtime dependencies and security scanners
         run: |
           python -m pip install -U pip setuptools wheel
-          python -m pip install "websockets>=12.0,<18" "python-dotenv>=1.0,<2" "fastapi>=0.110,<1" "uvicorn[standard]>=0.27,<1" pip-audit bandit
+          python -m pip install "websockets>=12.0,<18" "python-dotenv>=1.0,<2" "fastapi>=0.110,<1" "uvicorn[standard]>=0.27,<1" "defusedxml>=0.7.1,<1" pip-audit bandit
       - name: Audit installed third-party dependencies for known vulnerabilities
         run: python -m pip_audit --strict
       - name: Static security scan of application and scripts
