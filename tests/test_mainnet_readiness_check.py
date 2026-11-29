@@ -18,6 +18,7 @@ class FakeClient:
             "enableVanillaOptions": False, "enableFixApiTrade": False, "ipRestrict": True,
         }
         self.account_payload = {
+            "uid": 123456789,
             "canTrade": True,
             "balances": [
                 {"asset": "USDT", "free": "100", "locked": "0"},
@@ -40,7 +41,7 @@ class FakeClient:
 
 
 def run(client):
-    return audit(client, symbol="btcusdt", fee_rate=0.001, stop_loss_pct=0.5)
+    return audit(client, symbol="btcusdt", fee_rate=0.001, stop_loss_pct=0.5, expected_account_uid=123456789)
 
 
 def test_mainnet_readiness_passes_only_with_spot_only_restrictions():
@@ -173,3 +174,17 @@ def test_missing_api_restriction_field_blocks_readiness():
     client = FakeClient()
     del client.restrictions["ipRestrict"]
     assert "api_permission_mismatch:ipRestrict" in run(client)
+
+
+def test_missing_expected_account_uid_blocks_readiness():
+    client = FakeClient()
+    blockers = audit(client, symbol="btcusdt", fee_rate=0.001, stop_loss_pct=0.5)
+    assert "expected_account_uid_missing_or_invalid" in blockers
+
+
+def test_wrong_or_missing_account_uid_blocks_readiness():
+    client = FakeClient()
+    client.account_payload["uid"] = 987654321
+    assert "account_uid_mismatch_or_unavailable" in run(client)
+    client.account_payload["uid"] = "123456789"
+    assert "account_uid_mismatch_or_unavailable" in run(client)

@@ -1,5 +1,6 @@
 """Opt-in lifecycle through the production executor, using only simulated funds."""
 import os
+import urllib.error
 
 import pytest
 
@@ -25,7 +26,17 @@ def test_spot_testnet_market_oco_restart_cancel_and_exit(tmp_path):
         pytest.fail("Configure the two dedicated Spot Testnet GitHub Actions secrets")
     client = BinanceRestClient(api_key=key, api_secret=secret, testnet=True)
     assert client.testnet and client.base == "https://testnet.binance.vision"
-    client.ping()
+    try:
+        client.ping()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 451:
+            pytest.fail(
+                "ENVIRONMENT_BLOCKED: Binance returned HTTP 451 for the Spot Testnet endpoint. "
+                "No order was submitted; this is an exchange eligibility/region restriction, "
+                "not a passing test or a local code assertion failure.",
+                pytrace=False,
+            )
+        raise
     db = str(tmp_path / "spot-testnet.sqlite")
 
     def executor(store, *, restore=False):

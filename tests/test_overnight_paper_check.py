@@ -9,7 +9,7 @@ from app.storage import PaperStore
 
 def make_paper_evidence(
     path, *, hours: int = 49, trades: int = 20, trade_age_hours: int = 0,
-    reconnects: int = 0, heartbeat_minutes_ago: int = 0,
+    reconnects: int = 0, heartbeat_minutes_ago: int = 0, fee_usdt: float = 0.01,
 ):
     with PaperStore(path, async_writes=False) as store:
         store.start_session("overnight-test", "paper")
@@ -22,7 +22,7 @@ def make_paper_evidence(
         for i in range(trades):
             store.append_trade(
                 {
-                    "side": "sell", "pnl_usdt": 0.05,
+                    "side": "sell", "pnl_usdt": 0.05, "fee_usdt": fee_usdt,
                     "accounting_complete": True,
                 },
                 event_key=f"closed-{i}",
@@ -116,3 +116,11 @@ def test_overnight_check_rejects_non_finite_thresholds(tmp_path):
     )
     assert result.returncode == 2
     assert "max staleness finite/nonnegative" in result.stderr
+
+
+def test_overnight_check_rejects_daily_fee_budget_breach(tmp_path):
+    db = tmp_path / "paper.sqlite3"
+    make_paper_evidence(db, fee_usdt=0.05)
+    result = run_check(db)
+    assert result.returncode != 0
+    assert "daily fees exceed the 0.75 USDT budget" in result.stdout
