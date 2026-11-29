@@ -125,8 +125,10 @@ def test_margin_entry_rejects_borrow_disabled():
 
 
 def test_margin_entry_caps_borrow_to_configured_fraction():
+    c = coordinator()
+    c.max_borrow_fraction = 0.1
     with pytest.raises(MarginLifecycleBlocked, match="configured fraction"):
-        open_long(coordinator())
+        open_long(c)
 
 
 def test_margin_state_requires_durable_store():
