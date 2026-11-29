@@ -40,6 +40,7 @@ from app.strategy import analyze_market, entry_signal_from_analysis, exit_reason
 from app.expectancy import expectancy_probe_policy
 from app.live_reconciliation import live_trade_event_key
 from app.live_execution_evidence import live_audit_blockers
+from app.spot_sizing import size_live_spot_entry, verified_free_quote_balance
 
 
 async def handle_tick(
@@ -469,8 +470,33 @@ async def handle_tick(
     except Exception:
         pass
 
+    live_free_cash = None
+    if can_enter and mode == "live":
+        try:
+            scope = getattr(ex, "execution_evidence_scope", None)
+            if scope is None:
+                raise RuntimeError("live_account_scope_missing")
+            account_snapshot = ex.client.account()
+            live_free_cash, balance_error = verified_free_quote_balance(
+                account=account_snapshot,
+                quote_asset=ex.quote_asset,
+                base_asset=ex.base_asset,
+                expected_account_uid=scope.binance_uid,
+                expected_free_quote=ex.cash_usdt,
+                expected_locked_quote=ex.locked_quote_balance,
+                expected_base_total=ex.base_quantity,
+            )
+            if balance_error:
+                state.blockers_live = [balance_error] + state.blockers_live[:11]
+                persist()
+                return confirmations, ticks
+        except Exception as exc:
+            state.blockers_live = [f"live_balance_refresh_failed:{type(exc).__name__}"] + state.blockers_live[:11]
+            persist()
+            return confirmations, ticks
+
     if can_enter:
-        free_cash = ex.cash_usdt
+        free_cash = live_free_cash if mode == "live" else ex.cash_usdt
         atr_now = float(atr_tracker.atr_pct or 0.0)
         if bool(getattr(settings, "use_atr_targets", True)):
             dyn = dynamic_targets_preview or compute_dynamic_targets(
@@ -552,6 +578,22 @@ async def handle_tick(
         )
         if sizing_n > 0:
             if mode == "live":
+                sizing = size_live_spot_entry(
+                    desired_notional_usdt=sizing_n,
+                    free_quote_usdt=float(free_cash),
+                    max_order_usdt=float(settings.max_order_size_usdt),
+                    min_order_usdt=float(settings.min_order_usdt),
+                    fee_rate=float(settings.effective_fee_rate()),
+                    bid=float(bid),
+                    ask=float(ask),
+                    stop_loss_pct=float(active_sl),
+                    filters=ex._load_filters(),
+                )
+                if not sizing.allowed:
+                    state.blockers_live = [sizing.reason] + state.blockers_live[:11]
+                    persist()
+                    return confirmations, ticks
+                sizing_n = sizing.notional_usdt
                 sizing_evidence = cost_model.estimate(now=time.time(), notional=sizing_n, buy_route=live_buy_route)
                 exact_cost = sizing_evidence.round_trip_shortfall_bps
                 if (
