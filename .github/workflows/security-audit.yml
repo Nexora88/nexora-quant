@@ -23,6 +23,6 @@ jobs:
           python -m pip install -U pip setuptools wheel
           python -m pip install -e ".[dev]" pip-audit bandit
       - name: Audit installed dependencies for known vulnerabilities
-        run: python -m pip_audit --strict
+        run: python -m pip_audit --strict --skip-editable
       - name: Static security scan of application and scripts
         run: python -m bandit -r app scripts -ll -ii
