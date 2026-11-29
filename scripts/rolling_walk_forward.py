@@ -13,6 +13,7 @@ import json
 import tempfile
 import sys
 from pathlib import Path
+from math import isfinite
 from statistics import median
 from typing import Any
 
@@ -63,6 +64,14 @@ def run_rolling_walk_forward(
 ) -> dict[str, Any]:
     if not histories:
         raise ValueError("at least one asset history is required")
+    if type(windows) is not int or windows < 1:
+        raise ValueError("windows must be a positive integer")
+    if not isfinite(cash) or cash <= 0 or not isfinite(order_size) or order_size <= 0:
+        raise ValueError("cash and order size must be finite and positive")
+    if not isfinite(fee_rate) or not 0 <= fee_rate < 0.1:
+        raise ValueError("fee rate must be finite and in [0, 0.1)")
+    if not isfinite(embargo_seconds) or embargo_seconds < 0:
+        raise ValueError("embargo seconds must be finite and nonnegative")
     if any(not symbol.isascii() or not symbol.isalnum() for symbol in histories):
         raise ValueError("history labels must be alphanumeric ASCII identifiers")
     if capture_manifests is not None and set(capture_manifests) != set(histories):
