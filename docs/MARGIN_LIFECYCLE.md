@@ -32,3 +32,30 @@ directions are supported by the coordinator's opening workflow.
 
 The coordinator requires the same synchronous, file-backed WAL journal used
 for live order intents. It never stores API credentials.
+
+
+## Close and repay
+
+The coordinator now also exposes an explicit `close_position(close_client_order_id=...)`
+operation for a fully protected position. It:
+
+1. Persists a close intent and requests cancellation of the exchange-hosted OCO.
+2. Reads the OCO list back and refuses to continue while it is executing.
+3. Confirms there are no remaining open Margin orders for the configured symbol.
+4. Closes the exact exchange-confirmed entry quantity using the opposite side.
+5. Reads the live liability (borrowed principal plus accrued interest) and free
+   balance, repays only when the full verified liability is available, then
+   re-reads the liability.
+6. Marks the position flat only after zero remaining liability and zero open
+   orders are confirmed.
+
+A partial close, timeout, unknown OCO status, insufficient repayment balance,
+or nonzero residual debt blocks further exposure. A `liability_remaining`
+state requires an operator to fund/repay and reconcile; it is not flat.
+
+**Restart boundary:** the journal preserves every stage and blocks duplicate
+entry, but this coordinator does not automatically replay uncertain Margin
+side effects after restart. Do not retry a borrow, close order, OCO cancel or
+repayment from a stale state. Inspect Binance order/OCO/borrow-repay history,
+balances and liabilities first. A dedicated exchange-history recovery routine
+and live Margin validation are still required before enabling Margin.

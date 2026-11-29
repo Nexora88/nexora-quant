@@ -196,3 +196,84 @@ class MarginLifecycleCoordinator:
         if not all((exchange_flat_confirmed, liabilities_zero_confirmed, open_orders_zero_confirmed)):
             raise MarginLifecycleBlocked("Flat acknowledgement requires zero position, zero debt and zero open orders")
         self._save({"version": 1, "status": "flat", "reconciled_at": time.time()})
+
+
+    def close_position(self, *, close_client_order_id: str) -> dict[str, Any]:
+        """Cancel protection, close the exact confirmed quantity, then repay debt.
+
+        Every external side effect is checkpointed. Any ambiguous response leaves
+        a reconciliation-required state and is never blindly retried.
+        """
+        current = self.state()
+        if current.get("status") != "protected":
+            raise MarginLifecycleBlocked("Only a fully protected Margin position can enter the close workflow")
+        if not close_client_order_id or len(close_client_order_id) > 36:
+            raise ValueError("A unique close client order ID of at most 36 chars is required")
+        list_id = int(current["order_list_id"])
+        quantity = float(current["executed_quantity"])
+        direction = current["direction"]
+        close_side = "SELL" if direction == "long" else "BUY"
+        asset = str(current["borrow_asset"]).upper()
+        state = {**current, "status": "closing", "stage": "close_intent_persisted",
+                 "close_client_order_id": close_client_order_id, "close_side": close_side}
+        self._save(state)
+        try:
+            self.client.cancel_oco(order_list_id=list_id)
+            state["stage"] = "oco_cancel_requested"
+            self._save(state)
+            order_list = self.client.order_list(order_list_id=list_id)
+            list_status = str(order_list.get("listStatusType", "")).upper()
+            if list_status in {"EXEC_STARTED", "EXECUTING"}:
+                raise MarginLifecycleBlocked("Margin OCO is still active after cancellation")
+            open_orders = self.client.open_orders()
+            if open_orders:
+                raise MarginLifecycleBlocked("Other open Margin orders remain; refusing market close")
+            state["stage"] = "protection_cancelled"
+            self._save(state)
+
+            close_order = self.client.market_order(
+                side=close_side, quantity=quantity, client_order_id=close_client_order_id,
+            )
+            executed = float(close_order.get("executedQty") or 0)
+            tolerance = max(1e-10, quantity * 1e-8)
+            if not math.isfinite(executed) or abs(executed - quantity) > tolerance:
+                raise MarginLifecycleBlocked("Margin close was partial or unconfirmed; manual reconciliation required")
+            state.update(stage="position_close_confirmed", close_order_id=int(close_order["orderId"]),
+                         close_executed_quantity=executed)
+            self._save(state)
+
+            account = self.client.account()
+            liability, _ = self.client._asset_liability(asset)
+            free = self._free_for_asset(account, self.client.mode, asset)
+            if liability > 1e-12:
+                if free + 1e-12 < liability:
+                    state.update(status="liability_remaining", stage="repayment_blocked",
+                                 liability_remaining=liability, free_repay_balance=free)
+                    self._save(state)
+                    raise MarginLifecycleBlocked("Position closed but free balance cannot repay the full liability and interest")
+                repayment = self.client.borrow_repay(
+                    asset=asset, amount=liability, action="REPAY",
+                )
+                state.update(stage="repayment_confirmed", repay_transaction_id=int(repayment["tranId"]))
+                self._save(state)
+                remaining, _ = self.client._asset_liability(asset)
+                if remaining > 1e-8:
+                    state.update(status="liability_remaining", stage="repayment_incomplete",
+                                 liability_remaining=remaining)
+                    self._save(state)
+                    raise MarginLifecycleBlocked("Binance still reports an outstanding Margin liability")
+            if self.client.open_orders():
+                raise MarginLifecycleBlocked("Open Margin orders remain after close and repayment")
+            state.update(status="flat", stage="close_repaid_and_verified",
+                         closed_at=time.time(), liability_remaining=0.0)
+            self._save(state)
+            return dict(state)
+        except Exception as exc:
+            if isinstance(exc, MarginLifecycleBlocked) and self.state().get("status") in {"liability_remaining"}:
+                raise
+            state.update(status="reconciliation_required", stage="uncertain",
+                         error_type=type(exc).__name__)
+            self._save(state)
+            raise MarginLifecycleBlocked(
+                "Margin close is unresolved; inspect Binance OCO, order, balance and liability history before resuming"
+            ) from exc

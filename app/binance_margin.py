@@ -225,3 +225,27 @@ class BinanceMarginClient:
             {"symbol": self.symbol, "orderListId": int(order_list_id), **self._scope()},
             signed=True,
         )
+
+
+    def order_list(self, *, order_list_id: int) -> dict[str, Any]:
+        """Read one Margin OCO list for close/restart reconciliation."""
+        if int(order_list_id) < 0:
+            raise ValueError("order_list_id must be nonnegative")
+        raw = self.client._request(
+            "GET", "/sapi/v1/margin/orderList",
+            {"symbol": self.symbol, "orderListId": int(order_list_id), **self._scope()},
+            signed=True,
+        )
+        if not isinstance(raw, dict) or "orderListId" not in raw:
+            raise RuntimeError("Margin OCO lookup returned no matching list")
+        return raw
+
+    def open_orders(self) -> list[dict[str, Any]]:
+        """Return all open Margin orders for the configured symbol/scope."""
+        raw = self.client._request(
+            "GET", "/sapi/v1/margin/openOrders",
+            {"symbol": self.symbol, **self._scope()}, signed=True,
+        )
+        if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+            raise RuntimeError("Unexpected Margin open-orders response")
+        return raw

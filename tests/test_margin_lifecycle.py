@@ -29,6 +29,7 @@ class FakeMargin:
     def __init__(self):
         self.calls = []
         self.fail_at = None
+        self.cancelled = []
 
     def account(self):
         return {"marginLevel": "5.0", "borrowEnabled": True, "tradeEnabled": True,
@@ -36,12 +37,6 @@ class FakeMargin:
 
     def max_borrowable(self, asset):
         return {"amount": "10"}
-
-    def borrow_repay(self, **kwargs):
-        self.calls.append(("borrow", kwargs))
-        if self.fail_at == "borrow":
-            raise TimeoutError()
-        return {"tranId": 11}
 
     def market_order(self, **kwargs):
         self.calls.append(("order", kwargs))
@@ -54,6 +49,28 @@ class FakeMargin:
         if self.fail_at == "oco":
             raise TimeoutError()
         return {"orderListId": 33}
+
+    def cancel_oco(self, **kwargs):
+        self.cancelled.append(kwargs)
+        return {"orderListId": 33, "listStatusType": "ALL_DONE"}
+
+    def order_list(self, **kwargs):
+        return {"orderListId": 33, "listStatusType": "ALL_DONE"}
+
+    def open_orders(self):
+        return []
+
+    def _asset_liability(self, asset):
+        return (2.0, True) if not getattr(self, "repaid", False) else (0.0, True)
+
+    def borrow_repay(self, **kwargs):
+        if kwargs.get("action") == "REPAY":
+            self.repaid = True
+            return {"tranId": 44}
+        self.calls.append(("borrow", kwargs))
+        if self.fail_at == "borrow":
+            raise TimeoutError()
+        return {"tranId": 11}
 
 
 def coordinator(client=None, store=None):
@@ -152,3 +169,38 @@ def test_margin_flat_acknowledgement_requires_all_exchange_confirmations():
         open_orders_zero_confirmed=True,
     )
     assert c.state()["status"] == "flat"
+
+
+def test_margin_close_cancels_oco_closes_position_and_repays_full_debt():
+    client = FakeMargin()
+    store = Store()
+    c = coordinator(client, store)
+    open_long(c)
+    result = c.close_position(close_client_order_id="nq-long-close-1")
+    assert result["status"] == "flat"
+    assert result["stage"] == "close_repaid_and_verified"
+    assert client.cancelled == [{"order_list_id": 33}]
+    assert client.repaid is True
+    assert c.state()["status"] == "flat"
+
+
+def test_margin_close_refuses_to_repay_when_free_asset_is_insufficient():
+    client = FakeMargin()
+    client.account = lambda: {"marginLevel": "5", "borrowEnabled": True, "tradeEnabled": True,
+                              "userAssets": [{"asset": "USDT", "free": "1"}]}
+    c = coordinator(client)
+    open_long(c)
+    with pytest.raises(MarginLifecycleBlocked, match="cannot repay"):
+        c.close_position(close_client_order_id="nq-long-close-2")
+    assert c.state()["status"] == "liability_remaining"
+    assert not getattr(client, "repaid", False)
+
+
+def test_margin_close_requires_confirmed_protection_cancellation():
+    client = FakeMargin()
+    client.order_list = lambda **kwargs: {"orderListId": 33, "listStatusType": "EXECUTING"}
+    c = coordinator(client)
+    open_long(c)
+    with pytest.raises(MarginLifecycleBlocked, match="unresolved"):
+        c.close_position(close_client_order_id="nq-long-close-3")
+    assert c.state()["status"] == "reconciliation_required"
