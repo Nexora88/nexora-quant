@@ -38,12 +38,6 @@ class FakeMargin:
     def max_borrowable(self, asset):
         return {"amount": "10"}
 
-    def borrow_repay(self, **kwargs):
-        self.calls.append(("borrow", kwargs))
-        if self.fail_at == "borrow":
-            raise TimeoutError()
-        return {"tranId": 11}
-
     def market_order(self, **kwargs):
         self.calls.append(("order", kwargs))
         if self.fail_at == "order":
@@ -74,6 +68,8 @@ class FakeMargin:
             self.repaid = True
             return {"tranId": 44}
         self.calls.append(("borrow", kwargs))
+        if self.fail_at == "borrow":
+            raise TimeoutError()
         return {"tranId": 11}
 
 
