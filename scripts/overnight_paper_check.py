@@ -41,8 +41,12 @@ def main() -> int:
     args = parser.parse_args()
 
     failures: list[str] = []
-    if args.min_hours <= 0 or args.min_ticks < 1 or args.min_closed_trades < 1:
-        parser.error("minimum duration, ticks, and closed trades must be positive")
+    if (
+        not isfinite(args.min_hours) or args.min_hours <= 0
+        or args.min_ticks < 1 or args.min_closed_trades < 1
+        or not isfinite(args.max_stale_minutes) or args.max_stale_minutes < 0
+    ):
+        parser.error("duration/tick/trade thresholds must be positive and max staleness finite/nonnegative")
     if not args.db.is_file():
         print(f"FAIL paper database not found: {args.db}")
         return 1
@@ -93,13 +97,25 @@ def main() -> int:
             created_at = _parse_time(row["created_at"])
             if session_start is None or session_end is None or not session_start <= created_at <= session_end:
                 continue
-            trade = json.loads(row["trade_json"])
-            if str(trade.get("side", "")).lower() not in {"sell", "short"}:
-                continue
-            if trade.get("accounting_complete") is not True or trade.get("pnl_usdt") is None:
+            try:
+                trade = json.loads(row["trade_json"])
+            except (json.JSONDecodeError, TypeError):
                 incomplete += 1
                 continue
-            pnl = float(trade["pnl_usdt"])
+            if not isinstance(trade, dict):
+                incomplete += 1
+                continue
+            if str(trade.get("side", "")).lower() not in {"sell", "short"}:
+                continue
+            raw_pnl = trade.get("pnl_usdt")
+            if trade.get("accounting_complete") is not True or isinstance(raw_pnl, bool) or raw_pnl is None:
+                incomplete += 1
+                continue
+            try:
+                pnl = float(raw_pnl)
+            except (TypeError, ValueError, OverflowError):
+                incomplete += 1
+                continue
             if not isfinite(pnl):
                 incomplete += 1
                 continue
@@ -118,7 +134,7 @@ def main() -> int:
         if not closed or total_net <= 0 or expectancy <= 0:
             failures.append("paper closed-trade fee-net expectancy is not positive")
 
-    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError) as exc:
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
         failures.append(f"could not verify paper evidence: {exc}")
 
     print(f"INFO checked_at={datetime.now(timezone.utc).isoformat()}")
