@@ -1,6 +1,8 @@
 """Load optional Windows DPAPI-protected Binance credentials for the current user."""
 from __future__ import annotations
-import json, os, subprocess
+import json
+import os
+import subprocess
 from pathlib import Path
 
 def _secret_dir() -> Path:
