@@ -67,7 +67,7 @@ From the intended launch directory, export a human-reviewable candidate profile 
       --live-profile /path/to/reviewed-live-profile.json \
       --mainnet-account-uid "$APPROVED_BINANCE_UID" \
       --oos-report /path/to/rolling-walk-forward.json \
-      --testnet-junit /path/to/testnet-e2e-results.xml \\
+      --testnet-junit /path/to/testnet-e2e-results.xml \
       --testnet-source-sha "$TESTNET_WORKFLOW_HEAD_SHA"
 
 The gate removes any prior approval stamp before checking and does not change trading mode or submit orders. It writes an approval bound to the build, effective non-secret settings, dedicated account and exact artifact bytes. Keep evidence files at their original absolute paths with restricted write permissions. Legacy, expired or mismatched stamps are rejected at startup, and the exchange account must match before attaching the live journal. A passing gate is not a profitability guarantee. The final mainnet switch still requires the operator's explicit decision and a separately reviewed configuration.
@@ -78,18 +78,16 @@ The execution cost gate also requires 30 fee-complete, directly measured market 
 
 ## 3A. Explicit final readiness evidence matrix
 
-## 3A. Explicit final readiness evidence matrix
+The six items below are mandatory, separately reviewable go-live evidence. A successful workflow badge alone is not sufficient. Record the exact workflow run, source commit, timestamp, account/network scope and retained artifact for every check. Missing, stale, mismatched or unverifiable evidence remains **NOT READY**; never convert a missing value into a pass.
 
-The following six items are mandatory, separately reviewable go-live evidence. A successful workflow badge alone is not sufficient. Record the exact workflow run, source commit, timestamp, account/network scope and retained artifact for every check. Missing, stale, mismatched or unverifiable evidence remains **NOT READY**; never convert a missing value into a pass.
-
-| Required item | Required proof | Pass condition |
-|---|---|---|
-| Binance Mainnet read-only connection | Successful signed read-only readiness-audit run from the intended Mainnet credentials; retain run URL and logs | Binance reports the expected account UID and Spot permissions; key restrictions are reviewed; no order, transfer or withdrawal action occurs |
-| Current-build Spot Testnet validation | Successful `.github/workflows/spot-testnet-e2e.yml` run on the exact current `main` source commit; retain JUnit and GitHub signed artifact attestation | One complete buy → OCO protection → executor restart/recovery → OCO cancellation → fee-accounted exit; no residual orders or position |
-| 168-hour Paper evidence | Retained paper database, overnight check output and operator scorecard | At least 168 continuous hours, 1,000 primary depth ticks, 50 fee-complete closed trades, positive fee-net expectancy, drawdown below 8%, daily fees at most 0.75 USDT, and zero unreported data/ledger gaps |
-| Out-of-sample performance | Current-build rolling walk-forward report plus source capture and manifest | Four chronological embargo-separated windows; at least three positive eligible windows; no invalid depth, open position or pending orders at window end; report and capture hashes reverified |
-| Execution-cost calibration | Exchange trade/fill records with commission details, scoped to the same Mainnet UID, network, symbol and comparable notional | At least 30 fee-complete directly measured market BUY fills and 30 SELL fills, all within the prior seven days; Paper, replay, Testnet and synthetic fills do not count |
-| Final live-account approval | Operator-reviewed secret-free live profile, expected Binance UID, fresh read-only account reconciliation, preflight output, risk/kill-switch review and generated approval stamp | UID and account binding match; balances, open orders, fees and protective-exit quantity reconcile; current build/profile/artifact hashes match; explicit operator approval is recorded |
+| Required item | Required proof | Current repository evidence status | Pass condition |
+|---|---|---|---|
+| Binance Mainnet read-only connection | Successful signed read-only readiness-audit run from the intended Mainnet credentials; retain run URL and logs | **PASS — connectivity/read-only audit**: run [46274296675](https://github.com/Nexora88/nexora-quant/actions/runs/46274296675). Expected UID comparison and operator account binding remain part of final approval. | Binance reports the expected account UID and Spot permissions; key restrictions are reviewed; no order, transfer or withdrawal action occurs |
+| Current-build Spot Testnet validation | Successful `.github/workflows/spot-testnet-e2e.yml` run on the exact current `main` source commit; retain JUnit and GitHub signed artifact attestation | **PENDING** — re-run after this PR is merged to `main`; the earlier successful run is from a prior commit and is not current-build evidence. | One complete buy → OCO protection → executor restart/recovery → OCO cancellation → fee-accounted exit; no residual orders or position |
+| 168-hour Paper evidence | Retained paper database, overnight check output and operator scorecard | **PENDING** — no qualifying retained 168-hour evidence bundle has been verified in this PR. | At least 168 continuous hours, 1,000 primary depth ticks, 50 fee-complete closed trades, positive fee-net expectancy, drawdown below 8%, daily fees at most 0.75 USDT, and zero unreported data/ledger gaps |
+| Out-of-sample performance | Current-build rolling walk-forward report plus source capture and manifest | **PENDING** — four-window report and hash-verified source captures have not been verified here. | Four chronological embargo-separated windows; at least three positive eligible windows; no invalid depth, open position or pending orders at window end; report and capture hashes reverified |
+| Execution-cost calibration | Exchange trade/fill records with commission details, scoped to the same Mainnet UID, network, symbol and comparable notional | **PENDING** — no qualifying 30 BUY + 30 SELL Mainnet fill evidence has been verified. | At least 30 fee-complete directly measured market BUY fills and 30 SELL fills, all within the prior seven days; Paper, replay, Testnet and synthetic fills do not count |
+| Final live-account approval | Operator-reviewed secret-free live profile, expected Binance UID, fresh read-only account reconciliation, preflight output, risk/kill-switch review and generated approval stamp | **PENDING** — final UID binding, current reconciliation, profile review and explicit approval remain outstanding. | UID and account binding match; balances, open orders, fees and protective-exit quantity reconcile; current build/profile/artifact hashes match; explicit operator approval is recorded |
 
 ### Mainnet read-only audit versus final account approval
 
@@ -101,7 +99,6 @@ The read-only audit establishes connectivity and inspects account permissions, b
 - Mainnet read-only audit and preflight evidence must be fresh for the exact account revision used at launch. Any external account activity invalidates the prior reconciliation.
 - The six items above are evidence requirements, not tasks that source code can truthfully mark complete. The gate must fail closed until real artifacts and operator review exist.
 - No automated Mainnet bootstrap, sample trading, calibration orders, transfer, withdrawal, or Margin borrow/repay is authorized by this checklist. The operator controls whether and when to enable live mode and submit the first order.
-
 
 ## 4. 20 USDT live-account constraints
 
