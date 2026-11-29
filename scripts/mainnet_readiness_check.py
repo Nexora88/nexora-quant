@@ -41,6 +41,10 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
         "enableMargin": False,
         "enableFutures": False,
         "enableInternalTransfer": False,
+        "permitsUniversalTransfer": False,
+        "enablePortfolioMarginTrading": False,
+        "enableVanillaOptions": False,
+        "enableFixApiTrade": False,
         "ipRestrict": True,
     }
     for name, expected in required_flags.items():
