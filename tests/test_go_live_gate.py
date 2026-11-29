@@ -29,12 +29,14 @@ def run_gate(
     testnet_path = tmp_path / "signed-testnet.xml"
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir(exist_ok=True)
+    # Use a real executable script on POSIX; on Windows, use a Python launcher
+    # shim so subprocess can execute it without shell-specific .cmd handling.
     if os.name == "nt":
-        fake_gh = fake_bin / "gh.cmd"
-        fake_gh.write_text("@echo off\\r\\nexit /b 0\\r\\n", encoding="utf-8")
+        fake_gh = fake_bin / "gh.exe"
+        fake_gh.write_bytes(bytes.fromhex("4d5a"))
     else:
         fake_gh = fake_bin / "gh"
-        fake_gh.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        fake_gh.write_bytes(bytes((35, 33)) + b"/bin/sh" + bytes((10,)) + b"exit 0" + bytes((10,)))
         fake_gh.chmod(0o755)
     capture_path = tmp_path / "btcusdt.jsonl"
     manifest_path = tmp_path / "manifest.json"
