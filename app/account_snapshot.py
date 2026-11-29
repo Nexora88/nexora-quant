@@ -89,4 +89,34 @@ def account_snapshot() -> dict[str, Any]:
         "total_liability_btc": str(cross.get("totalLiabilityOfBtc") or "0"),
         "assets": margin_assets,
     }
+
+    # Isolated Margin is a separate account and is queried independently.
+    # A missing/disabled isolated account must not invalidate the Spot snapshot.
+    try:
+        isolated = client._request(
+            "GET",
+            "/sapi/v1/margin/isolated/account",
+            {"symbols": settings.symbol.upper()},
+            signed=True,
+        )
+        isolated_assets = []
+        for item in isolated.get("assets", []) if isinstance(isolated, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            isolated_assets.append({
+                "symbol": str(item.get("symbol") or ""),
+                "margin_level": str(item.get("marginLevel") or ""),
+                "base_asset": item.get("baseAsset", {}),
+                "quote_asset": item.get("quoteAsset", {}),
+            })
+        result["isolated_margin"] = {
+            "available": True,
+            "assets": isolated_assets,
+        }
+    except Exception as exc:
+        result["isolated_margin"] = {
+            "available": False,
+            "reason": "isolated_margin_account_unavailable",
+            "error_type": type(exc).__name__,
+        }
     return result
