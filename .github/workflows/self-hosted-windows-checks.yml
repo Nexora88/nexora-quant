@@ -45,19 +45,29 @@ jobs:
           if ($py) { & $py.Source -0p }
           exit 1
 
-      - name: Install project and test dependencies
+      - name: Bootstrap pip and install project dependencies
         shell: powershell
         run: |
           $parts = $env:NEXORA_PYTHON -split ' (?=-3\.)'
           if ($parts.Length -gt 1) {
-            & $parts[0] $parts[1] -m pip install --upgrade pip setuptools wheel
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $parts[0] $parts[1] -m pip install -e ".[dev]"
+            $pythonExe = $parts[0]
+            $pythonArgs = @($parts[1])
           } else {
-            & $env:NEXORA_PYTHON -m pip install --upgrade pip setuptools wheel
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $env:NEXORA_PYTHON -m pip install -e ".[dev]"
+            $pythonExe = $env:NEXORA_PYTHON
+            $pythonArgs = @()
           }
+          & $pythonExe @pythonArgs -c "import pip" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "pip is missing; bootstrapping it with Python ensurepip."
+            & $pythonExe @pythonArgs -m ensurepip --upgrade
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "Python ensurepip failed. The selected Python installation is incomplete."
+              exit $LASTEXITCODE
+            }
+          }
+          & $pythonExe @pythonArgs -m pip install --upgrade pip setuptools wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $pythonExe @pythonArgs -m pip install -e ".[dev]"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile
