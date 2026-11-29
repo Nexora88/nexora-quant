@@ -1,0 +1,66 @@
+name: Binance Mainnet read-only readiness audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: binance-mainnet-readiness-audit
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Locate isolated Python
+        shell: powershell
+        run: |
+          Remove-Item Env:PYTHONHOME,Env:PYTHONPATH,Env:PYTHONPLATLIBDIR -ErrorAction SilentlyContinue
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            foreach ($version in @("3.14", "3.12", "3.11")) {
+              $exe = & $py.Source "-$version" -I -c "import sys; print(sys.executable)" 2>&1
+              if ($LASTEXITCODE -eq 0 -and $exe) {
+                $exe = ($exe | Select-Object -Last 1).ToString().Trim()
+                if (Test-Path $exe) {
+                  & $exe -I -c "import sys; print(sys.version)"
+                  if ($LASTEXITCODE -eq 0) {
+                    "NEXORA_PYTHON=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                    exit 0
+                  }
+                }
+              }
+            }
+          }
+          $python = Get-Command python -ErrorAction SilentlyContinue
+          if ($python) {
+            & $python.Source -I -c "import sys; print(sys.version)"
+            if ($LASTEXITCODE -eq 0) {
+              "NEXORA_PYTHON=$($python.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              exit 0
+            }
+          }
+          Write-Error "No working isolated Python 3.11+ interpreter found."
+          exit 1
+      - name: Install runtime dependencies
+        shell: powershell
+        run: |
+          Remove-Item Env:PYTHONHOME,Env:PYTHONPATH -ErrorAction SilentlyContinue
+          & $env:NEXORA_PYTHON -I -c "import pip" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            & $env:NEXORA_PYTHON -I -m ensurepip --upgrade
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $env:NEXORA_PYTHON -I -m pip install -e .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run read-only Mainnet account and key-permission audit
+        shell: powershell
+        env:
+          BINANCE_TESTNET: "false"
+          TRADING_MODE: "paper"
+          PYTHON_DOTENV_DISABLED: "true"
+        run: |
+          & $env:NEXORA_PYTHON -I scripts/mainnet_readiness_check.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
