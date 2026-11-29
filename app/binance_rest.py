@@ -256,6 +256,14 @@ class BinanceRestClient:
     def account(self) -> dict[str, Any]:
         return self._request("GET", "/api/v3/account", signed=True)
 
+
+    def api_restrictions(self) -> dict[str, Any]:
+        """Read API-key permission restrictions without changing any permission."""
+        raw = self._request("GET", "/sapi/v1/account/apiRestrictions", signed=True)
+        if not isinstance(raw, dict):
+            raise RuntimeError("Unexpected API restrictions response")
+        return raw
+
     def place_market_order(
         self,
         *,
