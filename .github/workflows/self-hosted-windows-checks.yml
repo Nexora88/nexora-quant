@@ -100,5 +100,5 @@ jobs:
         run: |
           Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
           Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-          & $env:NEXORA_PYTHON -I -m pytest tests/ -q --tb=short -ra
+          & $env:NEXORA_PYTHON -m pytest tests/ -q --tb=short -ra
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
