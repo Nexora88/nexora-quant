@@ -12,8 +12,8 @@ import gzip
 import json
 import tempfile
 import sys
-from pathlib import Path
 from math import isfinite
+from pathlib import Path
 from statistics import median
 from typing import Any
 
