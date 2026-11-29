@@ -79,3 +79,40 @@ def test_overnight_counts_up_to_heartbeat_and_rejects_disconnects(tmp_path):
     assert result.returncode != 0
     assert "47.50h" in result.stdout
     assert "depth reconnects" in result.stdout
+
+
+def test_overnight_check_rejects_malformed_trade_json(tmp_path):
+    db = tmp_path / "paper.sqlite3"
+    make_paper_evidence(db)
+    import sqlite3
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE paper_trades SET trade_json='not-json' WHERE id=(SELECT MIN(id) FROM paper_trades)")
+    result = run_check(db)
+    assert result.returncode != 0
+    assert "lack verified fee-complete accounting" in result.stdout
+
+
+def test_overnight_check_rejects_boolean_pnl(tmp_path):
+    db = tmp_path / "paper.sqlite3"
+    make_paper_evidence(db)
+    import json
+    import sqlite3
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "UPDATE paper_trades SET trade_json=? WHERE id=(SELECT MIN(id) FROM paper_trades)",
+            (json.dumps({"side": "sell", "pnl_usdt": True, "accounting_complete": True}),),
+        )
+    result = run_check(db)
+    assert result.returncode != 0
+    assert "lack verified fee-complete accounting" in result.stdout
+
+
+def test_overnight_check_rejects_non_finite_thresholds(tmp_path):
+    db = tmp_path / "paper.sqlite3"
+    make_paper_evidence(db)
+    result = subprocess.run(
+        [sys.executable, "scripts/overnight_paper_check.py", "--db", str(db), "--max-stale-minutes", "nan"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 2
+    assert "max staleness finite/nonnegative" in result.stderr
