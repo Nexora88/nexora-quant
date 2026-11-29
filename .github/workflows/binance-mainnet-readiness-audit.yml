@@ -61,6 +61,7 @@ jobs:
           BINANCE_TESTNET: "false"
           TRADING_MODE: "paper"
           PYTHON_DOTENV_DISABLED: "true"
+          NEXORA_EXPECTED_BINANCE_UID: ${{ vars.NEXORA_EXPECTED_BINANCE_UID }}
         run: |
           & $env:NEXORA_PYTHON -I scripts/mainnet_readiness_check.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
