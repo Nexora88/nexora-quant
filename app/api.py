@@ -112,6 +112,17 @@ canvas{height:168px!important}
     <div class=\"stat\"><div class=\"l\">Events</div><div class=\"v\" id=\"top_events\">0</div></div>
   </div>
 
+  <div class=\"card\" style=\"margin:10px 0\">
+    <h2>Gercek Binance hesabi <span id=\"account_source\" class=\"pill warn\">HESAP BEKLENIYOR</span></h2>
+    <div class=\"meta\">
+      <div><div class=\"l\">Spot serbest bakiye</div><div class=\"v\" id=\"wallet_spot\">--</div></div>
+      <div><div class=\"l\">Spot kilitli bakiye</div><div class=\"v\" id=\"wallet_locked\">--</div></div>
+      <div><div class=\"l\">Margin seviyesi</div><div class=\"v\" id=\"wallet_margin_level\">--</div></div>
+      <div><div class=\"l\">Margin borc / faiz (BTC karsiligi)</div><div class=\"v\" id=\"wallet_margin_debt\">--</div></div>
+    </div>
+    <div class=\"sub\" id=\"wallet_assets\">Gercek hesap verisi yukleniyor; kagit sermayesi burada kullanilmaz.</div>
+    <div class=\"sub\" id=\"wallet_margin_status\">Margin hesap durumu bekleniyor.</div>
+  </div>
   <div class=\"row\">
     <div class=\"card\">
       <h2>Sinyal skoru</h2>
@@ -346,7 +357,51 @@ async function tick(){
     el('ln').textContent=L.note||'No learner update yet';
   }catch(e){console.warn(e);el('pills').innerHTML='<span class=\"pill off\">DASHBOARD DATA ERROR</span>'}finally{updating=false}
 }
-setInterval(tick,1200);tick();
+async function accountTick(){
+  try{
+    const response=await fetch('/account/balances',{cache:'no-store'});
+    if(!response.ok)throw new Error('account '+response.status);
+    const a=await response.json();
+    if(!a.configured){
+      el('account_source').textContent='CANLI HESAP BAGLI DEGIL';
+      el('account_source').className='pill off';
+      el('wallet_spot').textContent='--';el('wallet_locked').textContent='--';
+      el('wallet_assets').textContent='Canli bakiye icin TRADING_MODE=live ve Binance API erisimi gerekir.';
+      el('wallet_margin_status').textContent=String(a.reason||'not_configured');
+      return;
+    }
+    if(a.available===false){
+      el('account_source').textContent='BINANCE VERISI ALINAMADI';
+      el('account_source').className='pill off';
+      el('wallet_assets').textContent='Bakiye dogrulanamadi; sabit sermaye gosterilmiyor.';
+      el('wallet_margin_status').textContent=String(a.reason||'exchange_unavailable');
+      return;
+    }
+    const spot=a.spot||{}, assets=spot.balances||[];
+    el('account_source').textContent=String(a.source||'EXCHANGE').toUpperCase();
+    el('account_source').className='pill';
+    const usdt=assets.find(x=>x.asset==='USDT')||{free:'0',locked:'0'};
+    el('wallet_spot').textContent=num(usdt.free,6)+' USDT';
+    el('wallet_locked').textContent=num(usdt.locked,6)+' USDT';
+    el('wallet_assets').textContent=assets.length?assets.map(x=>x.asset+': '+x.free+' serbest / '+x.locked+' kilitli').join(' | '):'Spot varlik bakiyesi sifir.';
+    const m=a.margin||{};
+    if(m.available){
+      el('wallet_margin_level').textContent=m.margin_level||'--';
+      el('wallet_margin_debt').textContent=num(m.total_liability_btc,8)+' BTC';
+      el('wallet_margin_status').textContent='Cross Margin salt-okunur: '+(m.trade_enabled?'islem izni var':'islem izni yok')+'; borclanma '+(m.borrow_enabled?'acik':'kapali')+'.';
+    }else{
+      el('wallet_margin_level').textContent='N/A';
+      el('wallet_margin_debt').textContent='N/A';
+      el('wallet_margin_status').textContent='Margin bakiye okunamiyor: '+String(m.reason||'unavailable')+'. Bu, Margin islemlerinin hazir oldugu anlamina gelmez.';
+    }
+  }catch(e){
+    el('account_source').textContent='HESAP HATASI';
+    el('account_source').className='pill off';
+    el('wallet_assets').textContent='Binance hesap verisi alinamadi; islem icin bakiye varsayilmayacak.';
+    el('wallet_margin_status').textContent='Baglanti hatasi.';
+  }
+}
+setInterval(tick,1200);tick();\nsetInterval(accountTick,15000);accountTick();
 </script>
 </body>
 </html>
@@ -528,3 +583,23 @@ def status() -> dict:
 def portfolio() -> dict:
     mark = state.latest_book.bid if state.latest_book else None
     return state.executor.snapshot(mark) if state.executor else {"status": "not_started"}
+
+
+
+@app.get("/account/balances")
+def account_balances() -> dict:
+    """Read-only Binance wallet snapshot; never falls back to paper starting capital."""
+    from app.account_snapshot import account_snapshot
+
+    try:
+        return account_snapshot()
+    except Exception as exc:
+        # Keep credentials, signatures, and raw exchange responses out of the API.
+        import logging
+        logging.getLogger(__name__).warning("Exchange account snapshot unavailable: %s", type(exc).__name__)
+        return {
+            "configured": True,
+            "source": "exchange",
+            "available": False,
+            "reason": "exchange_account_read_failed",
+        }
