@@ -260,7 +260,7 @@ def fetch_recent_candles(symbol: str, interval: str, *, limit: int = 250, testne
         f"{base}/api/v3/klines?{query}",
         headers={"User-Agent": "NexoraQuant/0.1"},
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
+    with urllib.request.urlopen(request, timeout=8) as response:  # nosec B310: fixed HTTPS Binance REST endpoint
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, list):
         raise ValueError("invalid Binance kline response")
