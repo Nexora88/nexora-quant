@@ -528,3 +528,23 @@ def status() -> dict:
 def portfolio() -> dict:
     mark = state.latest_book.bid if state.latest_book else None
     return state.executor.snapshot(mark) if state.executor else {"status": "not_started"}
+
+
+
+@app.get("/account/balances")
+def account_balances() -> dict:
+    """Read-only Binance wallet snapshot; never falls back to paper starting capital."""
+    from app.account_snapshot import account_snapshot
+
+    try:
+        return account_snapshot()
+    except Exception as exc:
+        # Keep credentials, signatures, and raw exchange responses out of the API.
+        import logging
+        logging.getLogger(__name__).warning("Exchange account snapshot unavailable: %s", type(exc).__name__)
+        return {
+            "configured": True,
+            "source": "exchange",
+            "available": False,
+            "reason": "exchange_account_read_failed",
+        }
