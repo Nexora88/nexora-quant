@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,16 @@ class OrderResult:
 
 
 def _fmt_qty(value: float) -> str:
-    text = f"{value:.12f}".rstrip("0").rstrip(".")
+    """Format decimal order values without binary-float precision artifacts."""
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError("order numeric value must be a finite decimal") from exc
+    if not number.is_finite():
+        raise ValueError("order numeric value must be finite")
+    text = format(number.normalize(), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return text or "0"
 
 

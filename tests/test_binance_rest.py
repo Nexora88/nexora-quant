@@ -126,3 +126,21 @@ def test_all_order_lists_plural_alias(monkeypatch):
     client = BinanceRestClient(api_key="key", api_secret="secret", testnet=True)
     monkeypatch.setattr(client, "all_order_list", lambda **kwargs: [{"orderListId": 1}])
     assert client.all_order_lists(limit=25) == [{"orderListId": 1}]
+
+
+def test_order_decimal_format_avoids_float_precision_artifacts():
+    from app.binance_rest import _fmt_qty
+
+    assert _fmt_qty(61817.610000000001) == "61817.61"
+    assert _fmt_qty(0.010000000000) == "0.01"
+    assert _fmt_qty(1.230000000000) == "1.23"
+    assert _fmt_qty(1e-8) == "0.00000001"
+    assert _fmt_qty(100.0) == "100"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_order_decimal_format_rejects_non_finite_values(value):
+    from app.binance_rest import _fmt_qty
+
+    with pytest.raises(ValueError, match="finite"):
+        _fmt_qty(value)
