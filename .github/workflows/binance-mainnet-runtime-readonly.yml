@@ -1,45 +1,70 @@
 name: Verify Binance Mainnet bot runtime credentials (read-only)
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: binance-mainnet-runtime-readonly
   cancel-in-progress: false
-
 jobs:
   runtime-readonly:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 5
-    env:
-      PYTHONPATH: ${{ github.workspace }}
+    timeout-minutes: 10
     steps:
       - name: Checkout trusted main branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Locate isolated Python
+        shell: powershell
+        run: |
+          Remove-Item Env:PYTHONHOME,Env:PYTHONPATH,Env:PYTHONPLATLIBDIR -ErrorAction SilentlyContinue
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            foreach ($version in @("3.14", "3.12", "3.11")) {
+              $exe = & $py.Source "-$version" -I -c "import sys; print(sys.executable)" 2>&1
+              if ($LASTEXITCODE -eq 0 -and $exe) {
+                $exe = ($exe | Select-Object -Last 1).ToString().Trim()
+                if (Test-Path $exe) {
+                  & $exe -I -c "import sys; print(sys.version)"
+                  if ($LASTEXITCODE -eq 0) {
+                    "NEXORA_PYTHON=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                    exit 0
+                  }
+                }
+              }
+            }
+          }
+          $python = Get-Command python -ErrorAction SilentlyContinue
+          if ($python) {
+            & $python.Source -I -c "import sys; print(sys.version)"
+            if ($LASTEXITCODE -eq 0) {
+              "NEXORA_PYTHON=$($python.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              exit 0
+            }
+          }
+          Write-Error "No working isolated Python 3.11+ interpreter found."
+          exit 1
       - name: Install bot runtime dependencies
         shell: powershell
-        run: python -m pip install -e .
+        run: |
+          Remove-Item Env:PYTHONHOME,Env:PYTHONPATH -ErrorAction SilentlyContinue
+          & $env:NEXORA_PYTHON -I -c "import pip" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            & $env:NEXORA_PYTHON -I -m ensurepip --upgrade
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $env:NEXORA_PYTHON -I -m pip install -e .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify bot DPAPI loader and signed Mainnet account read
         shell: powershell
         run: |
           @'
-          import os
-          import sys
           from app.config import Settings
           from app.binance_rest import BinanceRestClient
-
           settings = Settings()
           if not settings.binance_api_key or not settings.binance_api_secret:
               raise SystemExit("FAIL: Bot configuration did not load both DPAPI credentials.")
-          client = BinanceRestClient(
-              api_key=settings.binance_api_key,
-              api_secret=settings.binance_api_secret,
-              testnet=False,
-          )
+          client = BinanceRestClient(api_key=settings.binance_api_key, api_secret=settings.binance_api_secret, testnet=False)
           account = client.account()
           if not isinstance(account, dict) or not isinstance(account.get("balances"), list):
               raise SystemExit("FAIL: Binance account response has no valid balances collection.")
@@ -50,5 +75,5 @@ jobs:
           print(f"Spot trading permission: {account['canTrade']}.")
           print(f"Asset rows returned: {len(account['balances'])}. Balance amounts were not logged.")
           print("READ-ONLY: no orders, transfers, borrowing, or repayments were submitted.")
-          '@ | python -
+          '@ | & $env:NEXORA_PYTHON -I -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
