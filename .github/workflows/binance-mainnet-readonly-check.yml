@@ -1,0 +1,103 @@
+name: Binance Mainnet read-only account check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binance-mainnet-readonly-check
+  cancel-in-progress: false
+
+jobs:
+  account-readonly:
+    name: Verify Mainnet credentials and account read access
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 5
+    env:
+      BINANCE_API_KEY: ${{ secrets.BINANCE_MAINNET_API_KEY }}
+      BINANCE_API_SECRET: ${{ secrets.BINANCE_MAINNET_API_SECRET }}
+    steps:
+      - name: Checkout trusted main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify Binance Mainnet account with signed read-only request
+        shell: powershell
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:BINANCE_API_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:BINANCE_API_SECRET)) {
+            Write-Error "Missing BINANCE_MAINNET_API_KEY or BINANCE_MAINNET_API_SECRET repository secret."
+            exit 1
+          }
+          $python = Get-Command py -ErrorAction SilentlyContinue
+          if ($python) {
+            $exe = & $python.Source -3 -I -c "import sys; print(sys.executable)" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $exe) {
+              $exe = ($exe | Select-Object -Last 1).ToString().Trim()
+            } else { $exe = $null }
+          } else { $exe = $null }
+          if (-not $exe -or -not (Test-Path $exe)) {
+            $python = Get-Command python -ErrorAction SilentlyContinue
+            if (-not $python) { Write-Error "Python 3 is unavailable on the self-hosted runner."; exit 1 }
+            $exe = $python.Source
+          }
+          @'
+          import hashlib
+          import hmac
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          key = os.environ["BINANCE_API_KEY"].strip()
+          secret = os.environ["BINANCE_API_SECRET"].strip()
+          if not key or not secret:
+              print("Mainnet credentials are missing.")
+              sys.exit(1)
+
+          params = urllib.parse.urlencode({
+              "timestamp": int(time.time() * 1000),
+              "recvWindow": 5000,
+          })
+          signature = hmac.new(
+              secret.encode("utf-8"), params.encode("utf-8"), hashlib.sha256
+          ).hexdigest()
+          url = "https://api.binance.com/api/v3/account?" + params + "&signature=" + signature
+          request = urllib.request.Request(
+              url,
+              headers={"X-MBX-APIKEY": key, "User-Agent": "NexoraQuant-Mainnet-ReadOnly-Check/1.0"},
+              method="GET",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  import json
+                  payload = json.loads(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as exc:
+              # Never print request headers, signatures, or credential values.
+              print(f"Binance read-only account check failed: HTTP {exc.code}.")
+              try:
+                  body = exc.read().decode("utf-8", "replace")
+                  import json
+                  data = json.loads(body)
+                  if isinstance(data, dict) and isinstance(data.get("code"), int):
+                      print(f"Binance error code: {data['code']}.")
+              except Exception:
+                  pass
+              sys.exit(1)
+          except Exception as exc:
+              print(f"Binance read-only account check failed: {type(exc).__name__}.")
+              sys.exit(1)
+
+          if not isinstance(payload, dict) or "canTrade" not in payload:
+              print("Binance response did not contain the expected account permissions.")
+              sys.exit(1)
+
+          print("SUCCESS: Binance Mainnet signed account read access verified.")
+          print(f"Spot trading permission reported by Binance: {bool(payload.get('canTrade'))}.")
+          print("No orders were submitted. No balances or credentials were written to the log.")
+          '@ | & $exe -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
