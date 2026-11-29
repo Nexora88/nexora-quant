@@ -92,6 +92,7 @@ def main() -> int:
                 ).fetchall()
 
         closed: list[float] = []
+        daily_fees: dict[str, float] = {}
         incomplete = 0
         for row in rows:
             created_at = _parse_time(row["created_at"])
@@ -105,10 +106,28 @@ def main() -> int:
             if not isinstance(trade, dict):
                 incomplete += 1
                 continue
-            if str(trade.get("side", "")).lower() not in {"sell", "short"}:
+            side = str(trade.get("side", "")).lower()
+            if side not in {"buy", "sell", "short"}:
+                incomplete += 1
+                continue
+            raw_fee = trade.get("fee_usdt")
+            if trade.get("accounting_complete") is not True or isinstance(raw_fee, bool) or raw_fee is None:
+                incomplete += 1
+                continue
+            try:
+                fee = float(raw_fee)
+            except (TypeError, ValueError, OverflowError):
+                incomplete += 1
+                continue
+            if not isfinite(fee) or fee < 0:
+                incomplete += 1
+                continue
+            day = created_at.date().isoformat()
+            daily_fees[day] = daily_fees.get(day, 0.0) + fee
+            if side not in {"sell", "short"}:
                 continue
             raw_pnl = trade.get("pnl_usdt")
-            if trade.get("accounting_complete") is not True or isinstance(raw_pnl, bool) or raw_pnl is None:
+            if isinstance(raw_pnl, bool) or raw_pnl is None:
                 incomplete += 1
                 continue
             try:
@@ -127,6 +146,10 @@ def main() -> int:
             failures.append(f"only {len(closed)} fee-complete closed trades; need {args.min_closed_trades}")
         total_net = sum(closed)
         expectancy = total_net / len(closed) if closed else 0.0
+        max_daily_fees = max(daily_fees.values(), default=0.0)
+        print(f"INFO max_daily_fees_usdt={max_daily_fees:.6f} daily_fee_days={len(daily_fees)}")
+        if max_daily_fees > 0.75:
+            failures.append("paper daily fees exceed the 0.75 USDT budget")
         print(
             f"INFO closed_trades={len(closed)} fee_net_total={total_net:.6f} "
             f"fee_net_expectancy={expectancy:.6f} USDT/trade"
