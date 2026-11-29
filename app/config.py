@@ -112,8 +112,10 @@ class Settings:
     )
     market_history_path: str = os.getenv("MARKET_HISTORY_PATH", "data/market-history.jsonl.gz")
     log_level: str = os.getenv("LOG_LEVEL", "INFO").upper()
-    binance_api_key: str = os.getenv("BINANCE_API_KEY", "")
-    binance_api_secret: str = os.getenv("BINANCE_API_SECRET", "")
+    # Mainnet aliases allow a Windows DPAPI launcher or GitHub Actions to inject
+    # the dedicated Mainnet secrets without changing the Testnet variable names.
+    binance_api_key: str = os.getenv("BINANCE_API_KEY", os.getenv("BINANCE_MAINNET_API_KEY", ""))
+    binance_api_secret: str = os.getenv("BINANCE_API_SECRET", os.getenv("BINANCE_MAINNET_API_SECRET", ""))
     binance_testnet: bool = _bool("BINANCE_TESTNET", True)
     live_confirm: str = os.getenv("LIVE_CONFIRM", "")
     autonomous_mode: bool = _bool("AUTONOMOUS_MODE", True)
