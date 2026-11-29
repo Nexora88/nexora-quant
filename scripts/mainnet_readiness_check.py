@@ -58,8 +58,18 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
     info = client.exchange_info_symbol(symbol)
     if info.get("status") != "TRADING":
         blockers.append("symbol_not_trading")
+    # Binance exchangeInfo has returned both the legacy flat "permissions"
+    # field and the newer nested "permissionSets" representation. Accept only
+    # an explicit SPOT grant in either schema; missing/unknown data still blocks.
     permissions = info.get("permissions")
-    if not isinstance(permissions, list) or "SPOT" not in permissions:
+    permission_sets = info.get("permissionSets")
+    has_spot_permission = (
+        isinstance(permissions, list) and "SPOT" in permissions
+    ) or (
+        isinstance(permission_sets, list)
+        and any(isinstance(group, list) and "SPOT" in group for group in permission_sets)
+    )
+    if not has_spot_permission:
         blockers.append("symbol_spot_permission_missing")
 
     filters = info.get("filters")
