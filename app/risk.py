@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -78,39 +81,70 @@ class RiskManager:
 
     def _load_durable_kill(self, *, merge: bool = False) -> None:
         try:
+            if not _KILL_FILE.exists():
+                return
             if not _KILL_FILE.is_file():
-                return
+                raise ValueError("durable kill-switch path is not a regular file")
             payload = json.loads(_KILL_FILE.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict) or not payload.get("kill_switch"):
+            if not isinstance(payload, dict):
+                raise ValueError("durable kill-switch record is not an object")
+            if payload.get("kill_switch") is not True:
                 return
+
+            reason = payload.get("kill_switch_reason")
+            if reason is not None and not isinstance(reason, str):
+                raise ValueError("durable kill-switch reason is invalid")
+            pnl = float(payload.get("realized_pnl_today", 0) or 0)
+            fees = float(payload.get("fees_paid_today", 0) or 0)
+            losses = int(payload.get("consecutive_losses", 0) or 0)
+            if not math.isfinite(pnl) or not math.isfinite(fees) or fees < 0 or losses < 0:
+                raise ValueError("durable kill-switch counters are invalid")
+
             if merge and self.kill_switch:
                 return
             self.kill_switch = True
-            self.kill_switch_reason = payload.get("kill_switch_reason") or self.kill_switch_reason
+            self.kill_switch_reason = reason or "Restored durable kill switch"
             if payload.get("day_utc"):
                 self.day_utc = payload.get("day_utc")
-            if "realized_pnl_today" in payload:
-                self.realized_pnl_today = float(payload.get("realized_pnl_today") or 0)
-            if "consecutive_losses" in payload:
-                self.consecutive_losses = int(payload.get("consecutive_losses") or 0)
+            self.realized_pnl_today = pnl
+            self.fees_paid_today = fees
+            self.consecutive_losses = losses
             log.warning("Restored durable kill switch: %s", self.kill_switch_reason)
         except Exception:
-            log.exception("Failed to load durable kill switch file")
+            # A present but unreadable/corrupt safety record must never be
+            # interpreted as permission to trade after a process restart.
+            self.kill_switch = True
+            self.kill_switch_reason = "Durable kill-switch state unavailable; manual review required"
+            log.exception("Failed to load durable kill switch file; entries remain blocked")
 
     def _persist_durable_kill(self) -> None:
         if not self._durable_enabled():
             return
+        temporary_path: str | None = None
         try:
             _KILL_FILE.parent.mkdir(parents=True, exist_ok=True)
             if self.kill_switch:
-                _KILL_FILE.write_text(
-                    json.dumps(self.snapshot(), indent=2),
-                    encoding="utf-8",
-                )
+                payload = json.dumps(self.snapshot(), indent=2, allow_nan=False)
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=_KILL_FILE.parent,
+                    prefix=f".{_KILL_FILE.name}.", suffix=".tmp", delete=False,
+                ) as handle:
+                    temporary_path = handle.name
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary_path, _KILL_FILE)
+                temporary_path = None
             elif _KILL_FILE.is_file():
                 _KILL_FILE.unlink(missing_ok=True)
         except Exception:
             log.exception("Failed to persist durable kill switch")
+        finally:
+            if temporary_path is not None:
+                try:
+                    Path(temporary_path).unlink(missing_ok=True)
+                except OSError:
+                    log.exception("Failed to remove temporary kill-switch record")
 
     def rollover_day(self, day_utc: str) -> bool:
         """Reset only the daily counter at UTC date change; preserve other risk brakes."""
