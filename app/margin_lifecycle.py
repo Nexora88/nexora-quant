@@ -306,6 +306,8 @@ class MarginLifecycleCoordinator:
                     if debt > 1e-12:
                         liabilities.append((str(row.get("asset", "")).upper(), debt))
                 margin_level = float(account.get("marginLevel") or 0)
+                if not account.get("borrowEnabled") or not account.get("tradeEnabled"):
+                    raise MarginLifecycleBlocked("Cross Margin borrowing or trading is disabled")
             else:
                 pairs = account.get("assets")
                 if not isinstance(pairs, list) or len(pairs) != 1 or not isinstance(pairs[0], dict):
@@ -321,6 +323,8 @@ class MarginLifecycleCoordinator:
                     if debt > 1e-12:
                         liabilities.append((str(row.get("asset", "")).upper(), debt))
                 margin_level = float(pairs[0].get("marginLevel") or 0)
+                if not any(bool((pairs[0].get(field) or {}).get("borrowEnabled")) for field in ("baseAsset", "quoteAsset")):
+                    raise MarginLifecycleBlocked("Isolated Margin borrowing is disabled")
 
             if not math.isfinite(margin_level):
                 raise MarginLifecycleBlocked("Exchange margin level is invalid")
@@ -350,7 +354,11 @@ class MarginLifecycleCoordinator:
             list_status = str(order_list.get("listStatusType", "")).upper()
             if list_status not in {"EXEC_STARTED", "EXECUTING"}:
                 raise MarginLifecycleBlocked("Exchange-hosted protective OCO is not active")
-            if len(open_orders) < 2:
+            oco_orders = [
+                row for row in open_orders
+                if isinstance(row, dict) and int(row.get("orderListId", -1)) == list_id
+            ]
+            if len(oco_orders) < 2:
                 raise MarginLifecycleBlocked("Both protective OCO legs are not visible as open orders")
 
             recovered = {
@@ -359,7 +367,7 @@ class MarginLifecycleCoordinator:
                 "stage": "restart_reconciled",
                 "last_reconciled_at": time.time(),
                 "exchange_margin_level": margin_level,
-                "exchange_open_order_count": len(open_orders),
+                "exchange_open_order_count": len(oco_orders),
                 "exchange_liability": next(amount for name, amount in liabilities if name == asset),
             }
             self._save(recovered)
