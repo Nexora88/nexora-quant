@@ -180,7 +180,7 @@ class RiskManager:
         if any(not math.isfinite(float(value)) for value in numeric_inputs.values()):
             return RiskDecision(False, "Non-finite risk input")
         if data_age_seconds is None or not math.isfinite(float(data_age_seconds)) or data_age_seconds < 0:
-            return RiskDecision(False, "Market data missing or invalid")
+            return RiskDecision(False, "Market data missing, stale, or invalid")
         if available_cash < 0:
             return RiskDecision(False, "Available cash cannot be negative")
         if self.fees_paid_today >= self.max_daily_fee_usdt:
