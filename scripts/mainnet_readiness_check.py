@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 from app.binance_rest import BinanceRestClient
 from app.config import Settings
@@ -21,7 +22,10 @@ def _free_balance(account: dict, asset: str) -> float:
     return free
 
 
-def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_pct: float) -> list[str]:
+def audit(
+    client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_pct: float,
+    expected_account_uid: int | None = None,
+) -> list[str]:
     """Return sanitized blockers; the caller prints no balances, UID, or credentials."""
     blockers: list[str] = []
     if client.testnet:
@@ -52,6 +56,10 @@ def audit(client: BinanceRestClient, *, symbol: str, fee_rate: float, stop_loss_
             blockers.append(f"api_permission_mismatch:{name}")
 
     account = client.account()
+    if expected_account_uid is None or type(expected_account_uid) is not int or expected_account_uid <= 0:
+        blockers.append("expected_account_uid_missing_or_invalid")
+    elif type(account.get("uid")) is not int or account.get("uid") != expected_account_uid:
+        blockers.append("account_uid_mismatch_or_unavailable")
     if account.get("canTrade") is not True:
         blockers.append("spot_trading_not_enabled")
     balances = account.get("balances")
@@ -135,6 +143,11 @@ def main() -> int:
     if settings.binance_testnet:
         print("MAINNET_READINESS_FAIL: BINANCE_TESTNET must be false for this read-only audit")
         return 1
+    expected_uid_raw = os.getenv("NEXORA_EXPECTED_BINANCE_UID", "").strip()
+    try:
+        expected_uid = int(expected_uid_raw) if expected_uid_raw else None
+    except ValueError:
+        expected_uid = None
     client = BinanceRestClient(
         api_key=settings.binance_api_key,
         api_secret=settings.binance_api_secret,
@@ -146,6 +159,7 @@ def main() -> int:
             symbol=settings.symbol,
             fee_rate=settings.effective_fee_rate(),
             stop_loss_pct=settings.stop_loss_pct,
+            expected_account_uid=expected_uid,
         )
     except Exception as exc:
         print(f"MAINNET_READINESS_FAIL: read-only exchange audit failed ({type(exc).__name__})")
@@ -157,7 +171,7 @@ def main() -> int:
         print("No order, cancellation, transfer, borrow, or repayment was submitted.")
         return 1
     print("MAINNET_READINESS_READ_ONLY_PASS")
-    print("API restrictions, Spot account, symbol filters, free quote reserve and empty order state verified.")
+    print("Expected Binance account UID, API restrictions, Spot account, symbol filters, free quote reserve and empty order state verified.")
     print("No balance amounts, account identifiers, or credentials were logged.")
     print("READ-ONLY: no order, cancellation, transfer, borrow, or repayment was submitted.")
     return 0
