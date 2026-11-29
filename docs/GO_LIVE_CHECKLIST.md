@@ -120,3 +120,9 @@ python scripts/rolling_walk_forward.py /path/to/recording/btcusdt.jsonl.gz \
 ```
 
 This diagnostic selects on training data only and evaluates each later, embargo-separated window once. It does not prove the full live execution policy is profitable. Record independent periods and stress realistic execution costs before any deployment decision.
+
+## Windows Mainnet runtime credential installation
+
+The signed Mainnet read-only check uses repository secrets only for that workflow process; it does not persist them for a separately launched bot. To provision the bot runtime, run the manual `.github/workflows/install-mainnet-runtime-credentials.yml` workflow from `main`. It encrypts the two existing Mainnet repository secrets with Windows DPAPI CurrentUser under `%LOCALAPPDATA%\\NexoraQuant\\secrets`, restricts the directory ACL to the runner identity, and never writes plaintext credentials to disk or logs.
+
+The bot loads these encrypted credentials at configuration startup only when `BINANCE_API_KEY` and `BINANCE_API_SECRET` are not explicitly set. **The bot must run under the exact same Windows user identity that executed the installer workflow**; DPAPI CurrentUser data cannot be decrypted by another Windows account or service identity. The installer does not start the bot, change `TRADING_MODE`, set `LIVE_CONFIRM`, create a go-live approval stamp, or submit an order. Keep withdrawals disabled and IP restrictions enabled. If the runner account changes, rerun the installer from the new trusted identity.

@@ -23,8 +23,10 @@ import warnings
 from dotenv import load_dotenv
 
 from app.live_approval import read_mainnet_approval
+from app.windows_secret_store import apply_windows_binance_credentials
 
 load_dotenv()
+apply_windows_binance_credentials()
 
 
 def _float(name: str, default: float) -> float:
