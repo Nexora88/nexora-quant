@@ -15,7 +15,8 @@ concurrency:
 jobs:
   spot-testnet-e2e:
     name: Testnet order/OCO lifecycle
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
     env:
       BINANCE_API_KEY: ${{ secrets.BINANCE_SPOT_TESTNET_API_KEY }}
@@ -30,27 +31,26 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Validate Testnet-only configuration
-        shell: bash
+        shell: powershell
         run: |
-          set -euo pipefail
-          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
-            echo "::error::Run the signed Testnet workflow from the protected default branch main only."
+          if ([string]::IsNullOrWhiteSpace($env:BINANCE_API_KEY) -or [string]::IsNullOrWhiteSpace($env:BINANCE_API_SECRET)) {
+            Write-Error "Dedicated Spot Testnet credentials are missing."
             exit 1
-          fi
-          if [[ -z "${BINANCE_API_KEY}" || -z "${BINANCE_API_SECRET}" ]]; then
-            echo "::error::Add BINANCE_SPOT_TESTNET_API_KEY and BINANCE_SPOT_TESTNET_API_SECRET as repository Actions secrets."
+          }
+          if ($env:BINANCE_TESTNET -ne "true" -or $env:TRADING_MODE -ne "paper") {
+            Write-Error "Refusing to run without explicit Spot Testnet and paper application configuration."
             exit 1
-          fi
-          if [[ "${BINANCE_TESTNET}" != "true" || "${TRADING_MODE}" != "paper" ]]; then
-            echo "::error::Refusing to run without explicit Testnet endpoint and paper app configuration."
-            exit 1
-          fi
+          }
       - name: Install test dependencies
+        shell: powershell
         run: python -m pip install -e ".[dev]"
       - name: Run Spot Testnet E2E only
+        shell: powershell
         run: |
-          pytest -q tests/test_spot_testnet_e2e.py --junitxml=testnet-e2e-results.xml
-          python -c 'from pathlib import Path; from scripts.go_live_gate import check_testnet_xml; check_testnet_xml(Path("testnet-e2e-results.xml").read_bytes())'
+          python -m pytest -q tests/test_spot_testnet_e2e.py --junitxml=testnet-e2e-results.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; from scripts.go_live_gate import check_testnet_xml; check_testnet_xml(Path('testnet-e2e-results.xml').read_bytes())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Sign Testnet lifecycle report provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
