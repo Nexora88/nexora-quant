@@ -155,3 +155,21 @@ def test_unknown_permission_schema_fails_closed():
         **original(symbol), "permissions": None, "permissionSets": None,
     }
     assert "symbol_spot_permission_missing" in run(client)
+
+
+def test_boolean_balance_values_fail_closed():
+    client = FakeClient()
+    client.account_payload["balances"][0]["free"] = True
+    assert "account_balance_invalid:USDT" in run(client)
+
+
+def test_non_finite_balance_values_fail_closed():
+    client = FakeClient()
+    client.account_payload["balances"][0]["free"] = "NaN"
+    assert "account_balance_invalid:USDT" in run(client)
+
+
+def test_missing_api_restriction_field_blocks_readiness():
+    client = FakeClient()
+    del client.restrictions["ipRestrict"]
+    assert "api_permission_mismatch:ipRestrict" in run(client)
