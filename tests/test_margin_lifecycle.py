@@ -33,7 +33,7 @@ class FakeMargin:
 
     def account(self):
         return {"marginLevel": "5.0", "borrowEnabled": True, "tradeEnabled": True,
-                "userAssets": [{"asset": "USDT", "free": "100"}]}
+                "userAssets": [{"asset": "USDT", "free": "100", "borrowed": "2", "interest": "0"}]}
 
     def max_borrowable(self, asset):
         return {"amount": "10"}
@@ -246,6 +246,7 @@ def test_margin_startup_reconciliation_blocks_unresolved_close_stage():
 
 def test_margin_startup_reconciliation_verifies_flat_account():
     client = FakeMargin()
-    client._asset_liability = lambda asset: (0.0, True)
+    client.account = lambda: {"marginLevel": "5.0", "borrowEnabled": True, "tradeEnabled": True,
+                              "userAssets": [{"asset": "USDT", "free": "100", "borrowed": "0", "interest": "0"}]}
     result = coordinator(client).reconcile_startup()
     assert result == {"status": "flat", "verified": True, "open_orders": 0, "liabilities": 0}
