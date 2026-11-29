@@ -70,3 +70,15 @@ def test_verified_walk_forward_binds_capture_to_symbol_and_archive(tmp_path):
         output.write(b"\n")
     with pytest.raises(ValueError, match="hash"):
         run_rolling_walk_forward({"btcusdt": path}, capture_manifests={"btcusdt": manifest}, embargo_seconds=10)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"cash": float("nan")},
+    {"order_size": float("inf")},
+    {"fee_rate": float("nan")},
+    {"embargo_seconds": float("nan")},
+    {"windows": True},
+])
+def test_walk_forward_rejects_invalid_parameters_before_reading_history(tmp_path, kwargs):
+    with pytest.raises(ValueError):
+        run_rolling_walk_forward({"btcusdt": tmp_path / "missing.jsonl"}, **kwargs)
