@@ -8,33 +8,33 @@ This is a research and engineering gate, not a live-trading approval. The histor
 
 For a round trip, define:
 
-- (f_b, f_s): buy and sell fee rates.
-- (s_b, s_s): adverse buy and sell slippage rates relative to a declared reference price.
-- (h): spread and market-impact allowance not already included in the fill-price slippage.
-- (g): gross price return before trading costs.
+- `f_b, f_s`: buy and sell fee rates.
+- `s_b, s_s`: adverse buy and sell slippage rates relative to a declared reference price.
+- `h`: spread and market-impact allowance not already included in fill-price slippage.
+- `g`: gross price return before trading costs.
 
 Approximate net return on deployed notional:
 
-[
-r_{net} approx g - (f_b + f_s + s_b + s_s + h)
-]
+```text
+r_net = g - (f_b + f_s + s_b + s_s + h)
+```
 
-The PR #89 baseline has 10 bps fee + 5 bps slippage per side. The modeled round-trip friction is therefore at least 30 bps (0.30%) before any additional spread/impact allowance. A gross move of 1–3 bps is not a small win: it is a mechanically negative trade under this cost model. A 30 bps gross move is only approximate break-even, not a robust edge.
+The PR #89 baseline has 10 bps fee + 5 bps slippage per side. The modeled round-trip friction is therefore at least 30 bps (0.30%) before any additional spread/impact allowance. A gross move of 1–3 bps is mechanically negative under this cost model. A 30 bps gross move is only approximate break-even, not a robust edge.
 
-For a target gross edge of 3–4 times modeled friction, require:
+For a target gross edge of 3–4 times modeled friction:
 
-[
-g_{target} ge 3C 	ext{ to } 4C, quad
-C=f_b+f_s+s_b+s_s+h
-]
+```text
+g_target >= 3C to 4C
+C = f_b + f_s + s_b + s_s + h
+```
 
-At (C=30) bps, this means 90–120 bps gross before costs. This is a research hurdle, not a universal trading target; it must be tested against holding time, volatility, capacity, and opportunity cost.
+At C = 30 bps, this means 90–120 bps gross before costs. This is a research hurdle, not a universal trading target; it must be tested against holding time, volatility, capacity, and opportunity cost.
 
 Trade expectancy must be calculated after all costs:
 
-[
-E_{net}=p_war W_{net}-(1-p_w)ar L_{net}
-]
+```text
+E_net = p_win * avg_net_win - (1 - p_win) * avg_net_loss
+```
 
 Also report expectancy in R units, profit factor, payoff ratio, median trade, tail loss quantiles, and confidence intervals. A high win rate is not sufficient if the average loss is much larger than the average win.
 
@@ -43,13 +43,13 @@ Also report expectancy in R units, profit factor, payoff ratio, median trade, ta
 A long position should have a protective exit independent of the entry signal:
 
 1. **Initial ATR stop:** derive distance from completed-bar ATR and cap it by a portfolio risk budget. Never widen the stop after entry.
-2. **Chandelier/trailing stop:** (S_t=max(S_{t-1}, H_{since entry}-kcdot ATR_t)). Ratchet only upward for a long position; evaluate stop execution at the next executable price, including gap-through.
+2. **Chandelier/trailing stop:** `S_t = max(S_(t-1), H_since_entry - k * ATR_t)`. Ratchet only upward for a long position; evaluate stop execution at the next executable price, including gap-through.
 3. **Time stop:** exit when the expected move has not materialized within a predeclared number of bars or when edge decays below the cost hurdle.
 4. **Momentum failure:** use a completed-bar confirmation such as close below a trend/ATR band plus negative momentum persistence. Do not use an unconfirmed intrabar low as if it were a completed close.
 5. **Volume divergence:** treat volume as a confirmation or risk-reduction input, not a standalone oracle. Test whether price makes a new high while normalized volume and momentum fail to confirm, using only information available at that timestamp.
 6. **Portfolio-level kill switch:** stop new entries when equity drawdown, daily realized+unrealized loss, stale market data, or execution-quality degradation breaches limits. Existing positions still require exit management.
 
-Do not tune (k), time-stop bars, or divergence thresholds on the final holdout. Fit on training, choose on validation, then run a sealed chronological holdout once.
+Do not tune k, time-stop bars, or divergence thresholds on the final holdout. Fit on training, choose on validation, then run a sealed chronological holdout once.
 
 ## Required execution-cost stress matrix
 
