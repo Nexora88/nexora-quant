@@ -19,13 +19,13 @@ CANDIDATES = [
     # Flat is an explicit zero-risk benchmark: never force a trade when every
     # trained candidate fails to cover round-trip fees and modeled slippage.
     {"strategy": "flat", "params": {}},
-    # Only active entry/exit policies compete with the flat control. Buy-and-hold
-    # is not a closed-round-trip strategy and must not win a scalp-frequency test.
-    *[{"strategy": "momentum", "params": {"lookback": n}} for n in (2, 3, 5, 10)],
-    *[{"strategy": "sma_cross", "params": {"fast": fast, "slow": slow}}
-      for fast, slow in ((3, 12), (5, 20))],
+    # State-aware exits avoid repeatedly paying a round-trip fee on tiny reversals.
+    *[{"strategy": "momentum_hysteresis", "params": {"lookback": lookback, "entry_bps": entry, "exit_bps": exit_}}
+      for lookback, entry, exit_ in ((6, 20.0, -5.0), (12, 30.0, -10.0), (24, 45.0, -15.0))],
+    *[{"strategy": "volatility_breakout", "params": {"lookback": lookback, "exit_window": exit_window, "buffer_bps": buffer}}
+      for lookback, exit_window, buffer in ((12, 8, 5.0), (24, 12, 8.0))],
     *[{"strategy": "mean_reversion", "params": {"window": window, "entry_z": entry_z}}
-      for window, entry_z in ((10, 1.0), (20, 1.5))],
+      for window, entry_z in ((20, 2.0), (30, 2.5))],
 ]
 
 
