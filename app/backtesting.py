@@ -90,10 +90,40 @@ def _sma(values: Sequence[float], window: int, end: int) -> float | None:
     return mean(values[end - window + 1 : end + 1])
 
 
-def strategy_signal(strategy: str, closes: Sequence[float], index: int, params: dict[str, int]) -> int:
-    """Return target exposure: 1 long or 0 flat, using data only through index."""
+def strategy_signal(
+    strategy: str,
+    closes: Sequence[float],
+    index: int,
+    params: dict[str, int | float],
+    *,
+    current_position: int = 0,
+) -> int:
+    """Return long/flat exposure using only completed data and current position state."""
     if strategy == "flat":
         return 0
+    if strategy == "momentum_hysteresis":
+        lookback = int(params.get("lookback", 12))
+        entry_bps = float(params.get("entry_bps", 25.0))
+        exit_bps = float(params.get("exit_bps", -8.0))
+        if lookback < 1 or not math.isfinite(entry_bps) or not math.isfinite(exit_bps) or exit_bps >= entry_bps:
+            raise ValueError("momentum_hysteresis requires lookback >= 1 and exit_bps < entry_bps")
+        if index < lookback:
+            return current_position
+        move_bps = (closes[index] / closes[index - lookback] - 1.0) * 10_000.0
+        return int(move_bps > exit_bps) if current_position else int(move_bps >= entry_bps)
+    if strategy == "volatility_breakout":
+        lookback = int(params.get("lookback", 24))
+        exit_window = int(params.get("exit_window", 10))
+        buffer_bps = float(params.get("buffer_bps", 0.0))
+        if lookback < 2 or exit_window < 2 or not math.isfinite(buffer_bps) or buffer_bps < 0:
+            raise ValueError("volatility_breakout requires windows >= 2 and nonnegative buffer")
+        if index < max(lookback, exit_window):
+            return current_position
+        if current_position:
+            exit_average = mean(closes[index - exit_window + 1:index + 1])
+            return int(closes[index] >= exit_average)
+        prior_high = max(closes[index - lookback:index])
+        return int(closes[index] > prior_high * (1.0 + buffer_bps / 10_000.0))
     if strategy == "buy_and_hold":
         return 1
     if strategy == "sma_cross":
@@ -219,7 +249,10 @@ def backtest(candles: Sequence[Candle], strategy: str, params: dict[str, int] | 
     for i in range(1, len(rows)):
         # Signal from a completed prior candle; latency_bars delays it further.
         signal_index = i - 1 - cfg.latency_bars
-        target = strategy_signal(strategy, closes, signal_index, params) if signal_index >= 0 else 0
+        target = (
+            strategy_signal(strategy, closes, signal_index, params, current_position=position)
+            if signal_index >= 0 else 0
+        )
         turnover = abs(target - position)
         if turnover:
             cost = equity * turnover * (cfg.fee_rate + slip)
