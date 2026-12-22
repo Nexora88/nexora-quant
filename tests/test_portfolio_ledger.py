@@ -45,7 +45,29 @@ def test_partial_exit_allocates_entry_costs_and_records_completed_trade():
     assert trade["slippage_usdt"] == pytest.approx(0.10 + 0.10)
     assert trade["net_pnl_usdt"] == pytest.approx(6.593)
     assert ledger.metrics()["completed_trades"] == 1
-    assert ledger.metrics()["net_expectancy_usdt"] == pytest.approx(4.695)
+    assert ledger.metrics()["net_expectancy_usdt"] == pytest.approx(6.593)
+
+
+def test_first_entry_fee_and_slippage_are_counted_in_lifetime_costs():
+    ledger = SharedPortfolioLedger(1000, fee_rate=0.001)
+    ledger.buy(
+        symbol="BTCUSDT", quantity=1, price=100,
+        reference_price=99.9, timestamp=T0,
+    )
+    position = ledger.snapshot()["positions"]["BTCUSDT"]
+    assert position["entry_fees_remaining_usdt"] == pytest.approx(0.1)
+    assert position["entry_fees_paid_usdt"] == pytest.approx(0.1)
+    assert position["entry_slippage_remaining_usdt"] == pytest.approx(0.1)
+    assert position["entry_slippage_paid_usdt"] == pytest.approx(0.1)
+
+    closed = ledger.sell(
+        symbol="BTCUSDT", quantity=1, price=100,
+        reference_price=100.1, timestamp=T0 + timedelta(minutes=1),
+    )["completed_trade"]
+    assert closed["entry_fees_usdt"] == pytest.approx(0.1)
+    assert closed["exit_fees_usdt"] == pytest.approx(0.1)
+    assert closed["slippage_usdt"] == pytest.approx(0.2)
+    assert closed["net_pnl_usdt"] == pytest.approx(-0.4)
 
 
 def test_averaging_in_adds_weighted_cost_and_fee():
@@ -56,6 +78,7 @@ def test_averaging_in_adds_weighted_cost_and_fee():
     assert position["quantity"] == pytest.approx(2)
     assert position["average_entry_price"] == pytest.approx(110)
     assert position["entry_fees_remaining_usdt"] == pytest.approx(0.22)
+    assert position["entry_fees_paid_usdt"] == pytest.approx(0.22)
 
 
 def test_invalid_and_naive_timestamps_are_rejected():
