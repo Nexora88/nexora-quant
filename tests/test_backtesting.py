@@ -22,6 +22,36 @@ def test_backtest_charges_costs_and_reports_drawdown():
     assert costs["fees_and_slippage_paid"] > 0
     assert costs["max_drawdown_pct"] > 0
     assert costs["bars"] == len(rows)
+    assert costs["entry_count"] == 1
+    assert costs["exit_count"] == 0
+    assert costs["closed_round_trips"] == 0
+    assert costs["open_position_at_end"] is True
+
+
+def test_backtest_reports_completed_round_trip_expectancy_and_monthly_rate():
+    closes = [100, 102, 104, 101, 98, 96, 99, 103, 106, 102, 98, 95, 100, 105]
+    rows = [
+        Candle(i * 300_000, value, value * 1.01, value * 0.99, value, 10.0)
+        for i, value in enumerate(closes)
+    ]
+    result = backtest(
+        rows, "momentum", {"lookback": 2},
+        BacktestConfig(fee_rate=0.001, slippage_bps=5, latency_bars=0),
+    )
+    assert result["entry_count"] >= 1
+    assert result["exit_count"] >= 1
+    assert result["closed_round_trips"] == result["exit_count"]
+    assert result["trade_expectancy_pct"] is not None
+    assert result["round_trips_per_30d"] is not None
+    assert len(result["trade_returns_pct"]) == result["closed_round_trips"]
+
+
+def test_flat_strategy_does_not_force_entries():
+    rows = candles_from_closes([100, 102, 101, 103, 99, 104])
+    result = backtest(rows, "flat")
+    assert result["entry_count"] == 0
+    assert result["exit_count"] == 0
+    assert result["closed_round_trips"] == 0
 
 
 def test_signal_is_delayed_and_unknown_strategy_rejected():
