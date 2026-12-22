@@ -90,8 +90,40 @@ def _sma(values: Sequence[float], window: int, end: int) -> float | None:
     return mean(values[end - window + 1 : end + 1])
 
 
-def strategy_signal(strategy: str, closes: Sequence[float], index: int, params: dict[str, int]) -> int:
-    """Return target exposure: 1 long or 0 flat, using data only through index."""
+def strategy_signal(
+    strategy: str,
+    closes: Sequence[float],
+    index: int,
+    params: dict[str, int | float],
+    *,
+    current_position: int = 0,
+) -> int:
+    """Return long/flat exposure using only completed data and current position state."""
+    if strategy == "flat":
+        return 0
+    if strategy == "momentum_hysteresis":
+        lookback = int(params.get("lookback", 12))
+        entry_bps = float(params.get("entry_bps", 25.0))
+        exit_bps = float(params.get("exit_bps", -8.0))
+        if lookback < 1 or not math.isfinite(entry_bps) or not math.isfinite(exit_bps) or exit_bps >= entry_bps:
+            raise ValueError("momentum_hysteresis requires lookback >= 1 and exit_bps < entry_bps")
+        if index < lookback:
+            return current_position
+        move_bps = (closes[index] / closes[index - lookback] - 1.0) * 10_000.0
+        return int(move_bps > exit_bps) if current_position else int(move_bps >= entry_bps)
+    if strategy == "volatility_breakout":
+        lookback = int(params.get("lookback", 24))
+        exit_window = int(params.get("exit_window", 10))
+        buffer_bps = float(params.get("buffer_bps", 0.0))
+        if lookback < 2 or exit_window < 2 or not math.isfinite(buffer_bps) or buffer_bps < 0:
+            raise ValueError("volatility_breakout requires windows >= 2 and nonnegative buffer")
+        if index < max(lookback, exit_window):
+            return current_position
+        if current_position:
+            exit_average = mean(closes[index - exit_window + 1:index + 1])
+            return int(closes[index] >= exit_average)
+        prior_high = max(closes[index - lookback:index])
+        return int(closes[index] > prior_high * (1.0 + buffer_bps / 10_000.0))
     if strategy == "buy_and_hold":
         return 1
     if strategy == "sma_cross":
@@ -205,19 +237,39 @@ def backtest(candles: Sequence[Candle], strategy: str, params: dict[str, int] | 
     curve = [equity]
     period_returns: list[float] = []
     trades = 0
+    entries = 0
+    exits = 0
+    trade_returns_pct: list[float] = []
+    holding_bars: list[int] = []
+    trade_start_equity: float | None = None
+    trade_entry_index: int | None = None
     costs_total = 0.0
     regime_pnl: dict[str, list[float]] = {}
     slip = cfg.slippage_bps / 10_000
     for i in range(1, len(rows)):
         # Signal from a completed prior candle; latency_bars delays it further.
         signal_index = i - 1 - cfg.latency_bars
-        target = strategy_signal(strategy, closes, signal_index, params) if signal_index >= 0 else 0
+        target = (
+            strategy_signal(strategy, closes, signal_index, params, current_position=position)
+            if signal_index >= 0 else 0
+        )
         turnover = abs(target - position)
         if turnover:
             cost = equity * turnover * (cfg.fee_rate + slip)
+            if target == 1:
+                trade_start_equity = equity
+                trade_entry_index = i
+                entries += 1
+            else:
+                exits += 1
             equity -= cost
             costs_total += cost
             trades += 1
+            if target == 0 and trade_start_equity is not None and trade_entry_index is not None:
+                trade_returns_pct.append((equity / trade_start_equity - 1.0) * 100.0)
+                holding_bars.append(max(1, i - trade_entry_index))
+                trade_start_equity = None
+                trade_entry_index = None
         position = target
         period_return = rows[i].close / rows[i - 1].close - 1
         pnl_return = period_return * position
@@ -232,9 +284,24 @@ def backtest(candles: Sequence[Candle], strategy: str, params: dict[str, int] | 
         for name, vals in regime_pnl.items()
     }
     result = _metrics(curve, period_returns, trades, costs_total, regime_returns, cfg.annualization_periods)
-    result.update({"strategy": strategy, "parameters": params, "bars": len(rows),
-                   "latency_bars": cfg.latency_bars, "fee_rate": cfg.fee_rate,
-                   "slippage_bps": cfg.slippage_bps})
+    gross_wins = sum(value for value in trade_returns_pct if value > 0)
+    gross_losses = -sum(value for value in trade_returns_pct if value < 0)
+    duration_ms = rows[-1].timestamp - rows[0].timestamp
+    duration_days = duration_ms / 86_400_000 if duration_ms > 0 else 0.0
+    result.update({
+        "strategy": strategy, "parameters": params, "bars": len(rows),
+        "latency_bars": cfg.latency_bars, "fee_rate": cfg.fee_rate,
+        "slippage_bps": cfg.slippage_bps,
+        "entry_count": entries, "exit_count": exits,
+        "closed_round_trips": len(trade_returns_pct),
+        "open_position_at_end": bool(position),
+        "trade_win_rate_pct": (sum(value > 0 for value in trade_returns_pct) / len(trade_returns_pct) * 100.0) if trade_returns_pct else None,
+        "trade_expectancy_pct": mean(trade_returns_pct) if trade_returns_pct else None,
+        "trade_profit_factor": (gross_wins / gross_losses) if gross_losses > 0 else (math.inf if gross_wins > 0 else None),
+        "average_holding_bars": mean(holding_bars) if holding_bars else None,
+        "round_trips_per_30d": (len(trade_returns_pct) / duration_days * 30.0) if duration_days > 0 else None,
+        "trade_returns_pct": trade_returns_pct,
+    })
     return result
 
 

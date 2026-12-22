@@ -6,20 +6,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.backtesting import BacktestConfig, load_ohlcv_csv, validate_multiple_assets
 
 
 CANDIDATES = [
-    {"strategy": "buy_and_hold", "params": {}},
-    {"strategy": "momentum", "params": {"lookback": 5}},
-    {"strategy": "momentum", "params": {"lookback": 10}},
-    {"strategy": "momentum", "params": {"lookback": 20}},
-    {"strategy": "sma_cross", "params": {"fast": 5, "slow": 20}},
-    {"strategy": "sma_cross", "params": {"fast": 10, "slow": 30}},
-    {"strategy": "mean_reversion", "params": {"window": 20, "entry_z": 1.5}},
+    # Flat is an explicit zero-risk benchmark: never force a trade when every
+    # trained candidate fails to cover round-trip fees and modeled slippage.
+    {"strategy": "flat", "params": {}},
+    # State-aware exits avoid repeatedly paying a round-trip fee on tiny reversals.
+    *[{"strategy": "momentum_hysteresis", "params": {"lookback": lookback, "entry_bps": entry, "exit_bps": exit_}}
+      for lookback, entry, exit_ in ((24, 45.0, -15.0), (48, 60.0, -20.0))],
+    *[{"strategy": "volatility_breakout", "params": {"lookback": lookback, "exit_window": exit_window, "buffer_bps": buffer}}
+      for lookback, exit_window, buffer in ((48, 20, 30.0), (72, 30, 35.0), (72, 30, 50.0), (96, 40, 35.0), (96, 40, 45.0))],
+    *[{"strategy": "mean_reversion", "params": {"window": window, "entry_z": entry_z}}
+      for window, entry_z in ((20, 2.0), (30, 2.5))],
 ]
 
 
@@ -62,8 +68,12 @@ def main() -> int:
         test_bars=args.test_bars,
         config=config,
     )
+    manifest_path = args.data_dir / "manifest.json"
+    source_manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else None
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_manifest": source_manifest,
+        "candidate_count": len(CANDIDATES),
         "assets": sorted(datasets),
         "candles_per_asset": {symbol: len(rows) for symbol, rows in datasets.items()},
         "cost_assumptions": {

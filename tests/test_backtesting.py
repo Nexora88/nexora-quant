@@ -22,6 +22,56 @@ def test_backtest_charges_costs_and_reports_drawdown():
     assert costs["fees_and_slippage_paid"] > 0
     assert costs["max_drawdown_pct"] > 0
     assert costs["bars"] == len(rows)
+    assert costs["entry_count"] == 1
+    assert costs["exit_count"] == 0
+    assert costs["closed_round_trips"] == 0
+    assert costs["open_position_at_end"] is True
+
+
+def test_backtest_reports_completed_round_trip_expectancy_and_monthly_rate():
+    closes = [100, 102, 104, 101, 98, 96, 99, 103, 106, 102, 98, 95, 100, 105]
+    rows = [
+        Candle(i * 300_000, value, value * 1.01, value * 0.99, value, 10.0)
+        for i, value in enumerate(closes)
+    ]
+    result = backtest(
+        rows, "momentum", {"lookback": 2},
+        BacktestConfig(fee_rate=0.001, slippage_bps=5, latency_bars=0),
+    )
+    assert result["entry_count"] >= 1
+    assert result["exit_count"] >= 1
+    assert result["closed_round_trips"] == result["exit_count"]
+    assert result["trade_expectancy_pct"] is not None
+    assert result["round_trips_per_30d"] is not None
+    assert len(result["trade_returns_pct"]) == result["closed_round_trips"]
+
+
+def test_stateful_momentum_hysteresis_holds_between_entry_and_exit_thresholds():
+    from app.backtesting import strategy_signal
+
+    closes = [100.0, 100.3, 100.4, 100.35]
+    params = {"lookback": 2, "entry_bps": 20.0, "exit_bps": -5.0}
+    assert strategy_signal("momentum_hysteresis", closes, 2, params) == 1
+    # The move is now below the entry threshold but remains above the exit
+    # threshold, so an open position is held rather than churned out.
+    assert strategy_signal("momentum_hysteresis", closes, 3, params, current_position=1) == 1
+
+
+def test_breakout_strategy_enters_on_breakout_and_exits_below_trend_average():
+    from app.backtesting import strategy_signal
+
+    closes = [100, 101, 100.5, 101.5, 102, 101.8, 100.0]
+    params = {"lookback": 3, "exit_window": 2, "buffer_bps": 0.0}
+    assert strategy_signal("volatility_breakout", closes, 3, params) == 1
+    assert strategy_signal("volatility_breakout", closes, 6, params, current_position=1) == 0
+
+
+def test_flat_strategy_does_not_force_entries():
+    rows = candles_from_closes([100, 102, 101, 103, 99, 104])
+    result = backtest(rows, "flat")
+    assert result["entry_count"] == 0
+    assert result["exit_count"] == 0
+    assert result["closed_round_trips"] == 0
 
 
 def test_signal_is_delayed_and_unknown_strategy_rejected():
