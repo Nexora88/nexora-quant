@@ -21,9 +21,9 @@ CANDIDATES = [
     {"strategy": "flat", "params": {}},
     # State-aware exits avoid repeatedly paying a round-trip fee on tiny reversals.
     *[{"strategy": "momentum_hysteresis", "params": {"lookback": lookback, "entry_bps": entry, "exit_bps": exit_}}
-      for lookback, entry, exit_ in ((6, 20.0, -5.0), (12, 30.0, -10.0), (24, 45.0, -15.0))],
+      for lookback, entry, exit_ in ((24, 45.0, -15.0), (48, 60.0, -20.0))],
     *[{"strategy": "volatility_breakout", "params": {"lookback": lookback, "exit_window": exit_window, "buffer_bps": buffer}}
-      for lookback, exit_window, buffer in ((12, 8, 5.0), (24, 12, 8.0))],
+      for lookback, exit_window, buffer in ((48, 20, 30.0), (72, 30, 35.0), (72, 30, 50.0), (96, 40, 35.0), (96, 40, 45.0))],
     *[{"strategy": "mean_reversion", "params": {"window": window, "entry_z": entry_z}}
       for window, entry_z in ((20, 2.0), (30, 2.5))],
 ]
