@@ -6,20 +6,29 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.backtesting import BacktestConfig, load_ohlcv_csv, validate_multiple_assets
 
 
 CANDIDATES = [
+    # Flat is an explicit zero-risk benchmark: never force a trade when every
+    # trained candidate fails to cover round-trip fees and modeled slippage.
+    {"strategy": "flat", "params": {}},
     {"strategy": "buy_and_hold", "params": {}},
-    {"strategy": "momentum", "params": {"lookback": 5}},
-    {"strategy": "momentum", "params": {"lookback": 10}},
-    {"strategy": "momentum", "params": {"lookback": 20}},
-    {"strategy": "sma_cross", "params": {"fast": 5, "slow": 20}},
-    {"strategy": "sma_cross", "params": {"fast": 10, "slow": 30}},
-    {"strategy": "mean_reversion", "params": {"window": 20, "entry_z": 1.5}},
+    *[{"strategy": "momentum", "params": {"lookback": n}} for n in (5, 10, 20)],
+    *[{"strategy": "sma_cross", "params": {"fast": fast, "slow": slow}}
+      for fast, slow in ((5, 20), (10, 30))],
+    *[{"strategy": "mean_reversion", "params": {"window": window, "entry_z": entry_z}}
+      for window, entry_z in ((20, 1.5), (30, 1.75))],
+    {"strategy": "regime_adaptive", "params": {
+        "regime_window": 20, "momentum_lookback": 8,
+        "mean_window": 20, "entry_z": 1.25,
+    }},
 ]
 
 
@@ -62,8 +71,12 @@ def main() -> int:
         test_bars=args.test_bars,
         config=config,
     )
+    manifest_path = args.data_dir / "manifest.json"
+    source_manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else None
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_manifest": source_manifest,
+        "candidate_count": len(CANDIDATES),
         "assets": sorted(datasets),
         "candles_per_asset": {symbol: len(rows) for symbol, rows in datasets.items()},
         "cost_assumptions": {
