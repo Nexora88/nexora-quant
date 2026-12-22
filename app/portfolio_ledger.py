@@ -33,6 +33,8 @@ class OpenPosition:
     entry_fees_remaining_usdt: float
     entry_slippage_remaining_usdt: float
     opened_at: str
+    entry_fees_paid_usdt: float = 0.0
+    entry_slippage_paid_usdt: float = 0.0
     gross_realized_pnl_usdt: float = 0.0
     exit_fees_usdt: float = 0.0
     exit_slippage_usdt: float = 0.0
@@ -95,6 +97,8 @@ class SharedPortfolioLedger:
             position.quantity = new_quantity
             position.entry_fees_remaining_usdt += fee
             position.entry_slippage_remaining_usdt += slip
+            position.entry_fees_paid_usdt += fee
+            position.entry_slippage_paid_usdt += slip
         self.cash_usdt -= notional + fee
         self.fees_paid_usdt += fee
         self.slippage_paid_usdt += slip
@@ -147,21 +151,16 @@ class SharedPortfolioLedger:
             holding_seconds = max(0.0, (when - opened).total_seconds())
             net = (
                 position.gross_realized_pnl_usdt
-                - position.entry_fees_remaining_usdt - position.entry_slippage_remaining_usdt
+                - position.entry_fees_paid_usdt - position.entry_slippage_paid_usdt
                 - position.exit_fees_usdt - position.exit_slippage_usdt
-            )
-            entry_basis = (
-                (position.average_entry_price * (quantity + 0.0))
-                # The cumulative entry notional is reconstructed from average cost
-                # and the full quantity before the final sell below.
             )
             completed = {
                 "symbol": symbol,
                 "gross_pnl_usdt": position.gross_realized_pnl_usdt,
-                "entry_fees_usdt": position.entry_fees_remaining_usdt,
+                "entry_fees_usdt": position.entry_fees_paid_usdt,
                 "exit_fees_usdt": position.exit_fees_usdt,
-                "fees_usdt": position.entry_fees_remaining_usdt + position.exit_fees_usdt,
-                "slippage_usdt": position.entry_slippage_remaining_usdt + position.exit_slippage_usdt,
+                "fees_usdt": position.entry_fees_paid_usdt + position.exit_fees_usdt,
+                "slippage_usdt": position.entry_slippage_paid_usdt + position.exit_slippage_usdt,
                 "net_pnl_usdt": net,
                 "holding_seconds": holding_seconds,
                 "closed_at": when.isoformat(),
