@@ -1,9 +1,10 @@
 import hashlib
 import json
+import math
 
 import pytest
 
-from scripts.evaluate_cost_sensitivity import COST_PROFILES, summarize, verify_manifest
+from scripts.evaluate_cost_sensitivity import COST_PROFILES, finite_json, summarize, verify_manifest
 
 
 def test_cost_profiles_encode_round_trip_friction_stress():
@@ -71,3 +72,10 @@ def test_verify_manifest_rejects_changed_market_data(tmp_path):
     csv_file.write_text(csv_file.read_text(encoding="utf-8") + "2,2,2,2,2,2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         verify_manifest(tmp_path, [csv_file])
+
+
+def test_non_finite_metrics_are_normalized_for_strict_json():
+    value = {"positive": 1.25, "no_losses_profit_factor": math.inf, "nested": [math.nan]}
+    normalized = finite_json(value)
+    assert normalized == {"positive": 1.25, "no_losses_profit_factor": None, "nested": [None]}
+    assert json.dumps(normalized, allow_nan=False)
