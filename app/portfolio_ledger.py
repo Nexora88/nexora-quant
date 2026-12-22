@@ -1,7 +1,7 @@
 """Shared multi-asset paper portfolio ledger with auditable net trade accounting.
 
 This module is deliberately exchange-agnostic: it records simulated fills only.
-It does not submit orders or infer fills from OHLCV data.
+It does not submit exchange orders or infer fills from OHLCV data.
 """
 from __future__ import annotations
 
@@ -86,8 +86,18 @@ class SharedPortfolioLedger:
         slip = self._slippage("buy", quantity, price, reference)
         position = self.positions.get(symbol)
         if position is None:
+            # The original entry is a paid cost just like every later add-on.
+            # Keep both lifetime-paid and still-unallocated amounts so partial
+            # exits and final net PnL reconcile without losing the first fill.
             position = OpenPosition(
-                symbol, quantity, price, fee, slip, when.isoformat()
+                symbol=symbol,
+                quantity=quantity,
+                average_entry_price=price,
+                entry_fees_remaining_usdt=fee,
+                entry_slippage_remaining_usdt=slip,
+                opened_at=when.isoformat(),
+                entry_fees_paid_usdt=fee,
+                entry_slippage_paid_usdt=slip,
             )
             self.positions[symbol] = position
         else:
@@ -213,3 +223,4 @@ class SharedPortfolioLedger:
                 sum(t["holding_seconds"] for t in trades) / len(trades) if trades else None
             ),
         }
+}
