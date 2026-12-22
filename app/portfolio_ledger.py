@@ -223,4 +223,3 @@ class SharedPortfolioLedger:
                 sum(t["holding_seconds"] for t in trades) / len(trades) if trades else None
             ),
         }
-}
