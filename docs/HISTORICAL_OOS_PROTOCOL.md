@@ -12,7 +12,7 @@ Run `scripts/download_binance_klines.py` with a fixed symbol universe, interval,
 
 Run `scripts/evaluate_profitability.py` against the downloaded directory. The current scalp-frequency baseline uses 10,000 training bars followed by 13,000 unseen test bars, stepping forward by one test segment. On the 180-day, 5-minute dataset this produces three non-overlapping OOS windows per asset. Buy-and-hold is not an eligible signal candidate because it does not generate completed round trips; it must not win a scalp-frequency evaluation. Parameters are selected using the training slice only. The immediately following test slice is never used to rank candidates. Each symbol is evaluated independently; do not concatenate different assets into one price series.
 
-The candidate set includes flat/no-entry, multiple momentum horizons, moving-average crosses, and mean reversion. The flat policy is a deliberate control: if every active policy has a non-positive training selection score after modeled costs and drawdown penalty, the evaluator should not force a trade.
+The candidate set includes flat/no-entry, state-aware momentum hysteresis, volatility breakouts with trend exits, and mean reversion. Stateful policies receive the current position so they can hold through minor pullbacks instead of paying another round-trip fee on every small signal reversal. The flat policy is a deliberate control: if every active policy has a non-positive training selection score after modeled costs and drawdown penalty, the evaluator should not force a trade.
 
 ## Cost and execution assumptions
 
