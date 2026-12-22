@@ -91,6 +91,19 @@ def summarize(report: dict) -> dict:
     }
 
 
+def finite_json(value):
+    """Replace non-standard JSON NaN/Infinity metrics with null."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: finite_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite_json(item) for item in value]
+    if isinstance(value, tuple):
+        return [finite_json(item) for item in value]
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -153,7 +166,10 @@ def main() -> int:
         "cost_profiles": results,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(output, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8")
+    args.output.write_text(
+        json.dumps(finite_json(output), indent=2, sort_keys=True, allow_nan=False),
+        encoding="utf-8",
+    )
     print(f"Wrote {args.output}")
     return 0
 
