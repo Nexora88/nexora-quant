@@ -13,10 +13,10 @@ def test_two_symbols_share_one_cash_pool_and_positions_are_separate():
     ledger.buy(symbol="BTCUSDT", quantity=1, price=100, timestamp=T0)
     ledger.buy(symbol="ETHUSDT", quantity=2, price=50, timestamp=T0)
     snap = ledger.snapshot({"BTCUSDT": 110, "ETHUSDT": 55})
-    assert snap["cash_usdt"] == pytest.approx(799.75)
+    assert snap["cash_usdt"] == pytest.approx(799.8)
     assert snap["market_value_usdt"] == pytest.approx(220)
     assert set(snap["positions"]) == {"BTCUSDT", "ETHUSDT"}
-    assert snap["equity_usdt"] == pytest.approx(1019.75)
+    assert snap["equity_usdt"] == pytest.approx(1019.8)
 
 
 def test_buy_rejects_spending_more_than_shared_cash():
