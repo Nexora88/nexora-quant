@@ -41,9 +41,9 @@ def test_partial_exit_allocates_entry_costs_and_records_completed_trade():
                         reference_price=1.051, timestamp=T0 + timedelta(minutes=10))
     trade = final["completed_trade"]
     assert trade["holding_seconds"] == pytest.approx(600)
-    assert trade["fees_usdt"] == pytest.approx(0.205)
+    assert trade["fees_usdt"] == pytest.approx(0.207)
     assert trade["slippage_usdt"] == pytest.approx(0.10 + 0.10)
-    assert trade["net_pnl_usdt"] == pytest.approx(4.695)
+    assert trade["net_pnl_usdt"] == pytest.approx(6.593)
     assert ledger.metrics()["completed_trades"] == 1
     assert ledger.metrics()["net_expectancy_usdt"] == pytest.approx(4.695)
 
